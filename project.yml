@@ -1,0 +1,32 @@
+name: WorldPulse
+options:
+  bundleIdPrefix: io.worldpulse
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+targets:
+  WorldPulse:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+        type: group
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.worldpulse.app
+        INFOPLIST_FILE: Sources/Info.plist
+        CODE_SIGNING_ALLOWED: NO
+    info:
+      path: Sources/Info.plist
+      properties:
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        BGTaskSchedulerPermittedIdentifiers:
+          - io.worldpulse.upload
+        NSLocationWhenInUseUsageDescription: "WorldPulse uses your approximate location for global sensor contribution."
+        NSMicrophoneUsageDescription: "WorldPulse detects sound anomalies only. No audio recorded."
+        NSMotionUsageDescription: "WorldPulse uses motion to detect seismic events."

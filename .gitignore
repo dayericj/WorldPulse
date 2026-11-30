@@ -1,0 +1,15 @@
+# macOS
+.DS_Store
+__MACOSX/
+
+# Xcode per-user state
+xcuserdata/
+*.xcuserstate
+DerivedData/
+build/
+
+# Editor / tool backups
+*.bak
+*.bak_*
+*.pbxproj.*
+!*.pbxproj

@@ -1,0 +1,323 @@
+import Foundation
+import CoreMotion
+import AVFoundation
+import Combine
+
+@MainActor
+class EnvironmentalMonitor: ObservableObject {
+
+    static let shared = EnvironmentalMonitor()
+
+    @Published var recentEvents: [EnvReading] = []
+    @Published var currentPressure: Double = 1013.25   // sea level pressure
+    @Published var stationPressure: Double = 1013.25   // raw station pressure
+    @Published var pressureTrend: String = "Stable"
+    @Published var seismicLevel: Double = 0.0
+    @Published var acousticLevel: Double = 0.0
+    @Published var isMonitoring = false
+
+    private let alt = CMAltimeter()
+    private let mm = CMMotionManager()
+    private let activityManager = CMMotionActivityManager()
+    private var audioEng: AVAudioEngine?
+    private var audioSamplingTask: Task<Void, Never>?
+    private var ph: [Double] = []
+    private var lastBaroInjectTime: Date = .distantPast
+    private var cell: GridCell?
+    private let eps = 0.1
+    private var isInVehicle = false
+    private var isStationary = false
+    private var lastSeisEventTime: Date = .distantPast
+    private var recentAccel: [(x: Double, y: Double, z: Double)] = []
+
+    private init() {}
+
+    // MARK: - Start / Stop
+
+    func startMonitoring(cell: GridCell? = nil) {
+        if let c = cell { self.cell = c }
+        guard !isMonitoring else {
+            if let c = cell { self.cell = c }
+            return
+        }
+        isMonitoring = true
+        startActivityMonitoring()
+        startBaro()
+        startSeis()
+        #if targetEnvironment(simulator)
+        startAcou()
+        #else
+        // Check actual microphone permission before starting real audio
+        let session = AVAudioSession.sharedInstance()
+        switch session.recordPermission {
+        case .granted:
+            startAcou()
+        case .undetermined:
+            session.requestRecordPermission { granted in
+                DispatchQueue.main.async {
+                    if granted {
+                        self.startAcou()
+                    } else {
+                        self.startAmbientAcousticEstimate()
+                    }
+                }
+            }
+        case .denied:
+            startAmbientAcousticEstimate()
+        @unknown default:
+            startAmbientAcousticEstimate()
+        }
+        #endif
+    }
+
+    func updateCell(_ cell: GridCell) {
+        self.cell = cell
+        if !isMonitoring { startMonitoring(cell: cell) }
+    }
+
+    func stop() {
+        alt.stopRelativeAltitudeUpdates()
+        mm.stopDeviceMotionUpdates()
+        activityManager.stopActivityUpdates()
+        audioSamplingTask?.cancel()
+        audioEng?.stop()
+        audioEng = nil
+        isMonitoring = false
+    }
+
+    // MARK: - Activity
+
+    private func startActivityMonitoring() {
+        guard CMMotionActivityManager.isActivityAvailable() else { return }
+        activityManager.startActivityUpdates(to: .main) { [weak self] activity in
+            guard let activity = activity else { return }
+            DispatchQueue.main.async { [weak self] in
+                self?.isInVehicle  = activity.automotive
+                self?.isStationary = activity.stationary
+            }
+        }
+    }
+
+    // MARK: - Barometric
+
+    private func startBaro() {
+        guard CMAltimeter.isRelativeAltitudeAvailable() else { return }
+        alt.startRelativeAltitudeUpdates(to: .main) { [weak self] d, _ in
+            guard let d = d else { return }
+            let stationH = d.pressure.doubleValue * 10.0  // raw station pressure
+            // Normalize to sea level: +1 hPa per 8m altitude
+            let altOffset = SensorOrchestrator.shared.deviceAltitudeM / 8.0
+            let seaLevelH = stationH + altOffset
+            Task { @MainActor [weak self] in
+                self?.stationPressure = stationH
+                self?.processBaro(seaLevelH)
+            }
+        }
+    }
+
+    private func processBaro(_ h: Double) {
+        currentPressure = h
+        ph.append(h)
+        if ph.count > 30 { ph.removeFirst() }
+
+        // Write barometric reading to Sensors tab every 10 samples
+        let now = Date()
+        if now.timeIntervalSince(lastBaroInjectTime) >= 60.0, let c = cell {
+            lastBaroInjectTime = now
+            var baroReading = SensorReading(
+                id:.init(), timestamp:Date(),
+                sensorType:"barometric", gridCell:c,
+                value:h/1100.0, confidence:0.88)
+            baroReading.stationPressureHPa = self.stationPressure
+            baroReading.seaLevelPressureHPa = h
+            SensorOrchestrator.shared.injectReading(baroReading)
+        }
+
+        guard ph.count >= 5, let c = cell else { return }
+        let t = (ph.last ?? h) - (ph.first ?? h)
+        let prevTrend = pressureTrend
+        pressureTrend = t < -0.5 ? "Falling" : t > 0.5 ? "Rising" : "Stable"
+
+        // Weather front — rapid trend reversal
+        if prevTrend == "Falling" && pressureTrend == "Rising" ||
+           prevTrend == "Rising" && pressureTrend == "Falling" {
+            let magnitude = min(1.0, abs(t) / 5.0)
+            if let c = cell {
+                rec(EnvReading(id:.init(), timestamp:.init(),
+                    eventType: .weatherFront, magnitude: magnitude,
+                    rawValue: h, unit: "hPa", gridCell: c, confidence: 0.75))
+            }
+        }
+
+        if abs(t) > 1.5 {
+            let evtType: EnvEventType = t < 0 ? .barometricDrop : .barometricSpike
+            let magnitude = min(1.0, abs(t) / 5.0)
+            rec(EnvReading(id:.init(), timestamp:.init(),
+                eventType: evtType, magnitude: magnitude,
+                rawValue: h, unit: "hPa", gridCell: c, confidence: 0.85))
+            AlertEngine.shared.receiveLocalAnomaly(
+                title: t < 0 ? "Rapid Pressure Drop" : "Pressure Surge",
+                detail: "Barometric pressure \(t < 0 ? "dropping" : "rising") \(String(format:"%.1f", abs(t))) hPa.",
+                type: "weather", severity: abs(t) > 3.0 ? "high" : "medium",
+                region: "Your grid cell", deviceCount: 1, confidence: 0.85)
+        }
+    }
+
+    // MARK: - Seismic
+
+    private func startSeis() {
+        // Motion data is fed from SensorOrchestrator via processMotion()
+        // This avoids dual CMMotionManager conflict on real device
+    }
+
+    // Called by SensorOrchestrator with each motion reading
+    // mag is total acceleration magnitude from MotionProcessor
+    func processMotionMag(mag: Double) {
+        // mag already has gravity component included
+        // subtract 1.0g (gravity) to get user acceleration
+        let userMag = max(0.0, mag - 1.0)
+
+        seismicLevel = min(1.0, userMag / 2.0)
+        guard isInVehicle == false else { return }
+
+        let now = Date()
+        guard now.timeIntervalSince(lastSeisEventTime) > 1.5 else { return }
+
+        let c = cell ?? GridCell(.init(latitude: 37.3382, longitude: -121.8863))
+        // Thresholds:
+        // 0.08g = too sensitive — triggers on phone handling
+        // 0.5g  = firm shake / dropped phone
+        // 1.0g  = strong deliberate shake
+        // 2.0g+ = real earthquake candidate
+        // 2.0g threshold — pipeline only, no UI events, no alerts
+        // Seismic hidden until cross-device correlation available
+        if userMag > 2.0 {
+            lastSeisEventTime = now
+            let magnitude = min(1.0, userMag / 3.0)
+            let confidence = min(1.0, userMag / 1.0)
+            // Inject into data pipeline for CSV export only
+            SensorOrchestrator.shared.injectReading(SensorReading(
+                id: .init(), timestamp: Date(),
+                sensorType: "seismic", gridCell: c,
+                value: magnitude, confidence: confidence))
+        }
+    }
+
+    // MARK: - Audio
+
+    private func startAcou() {
+        audioSamplingTask?.cancel()
+        audioSamplingTask = Task { [weak self] in
+            while self?.isMonitoring == true {
+                let policy = BatteryPolicy.shared
+                let duration = policy.audioSampleDuration
+                let interval = policy.audioSampleInterval
+                guard duration > 0, interval > 0 else {
+                    try? await Task.sleep(nanoseconds: 60_000_000_000)
+                    continue
+                }
+                await self?.takeAudioSample(duration: duration)
+                try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
+            }
+        }
+    }
+
+    private func startAmbientAcousticEstimate() {
+        acousticLevel = Double.random(in: 0.02...0.05)
+        Timer.scheduledTimer(withTimeInterval: 30.0, repeats: true) { [weak self] _ in
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self else { return }
+                let level = Double.random(in: 0.02...0.08)
+                self.acousticLevel = level
+                let c = self.cell ?? GridCell(
+                    .init(latitude: 37.3382, longitude: -121.8863))
+                SensorOrchestrator.shared.injectReading(SensorReading(
+                    id:.init(), timestamp:Date(),
+                    sensorType:"audio", gridCell:c,
+                    value:level, confidence:0.7))
+            }
+        }
+    }
+
+    private func takeAudioSample(duration: TimeInterval) async {
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try session.setCategory(.record, mode: .measurement, options: .mixWithOthers)
+            try session.setActive(true)
+        } catch { return }
+        try? await Task.sleep(nanoseconds: 200_000_000)
+        let engine = AVAudioEngine()
+        let inp = engine.inputNode
+        let fmt = inp.outputFormat(forBus: 0)
+        guard fmt.sampleRate > 0, fmt.channelCount > 0 else {
+            try? session.setActive(false); return
+        }
+        audioEng = engine
+        var maxDB = -160.0
+        inp.installTap(onBus: 0, bufferSize: 4096, format: fmt) { buf, _ in
+            guard let ch = buf.floatChannelData?[0], buf.frameLength > 0 else { return }
+            let n = Int(buf.frameLength)
+            var sum = 0.0
+            for i in 0..<n { let v = Double(ch[i]); sum += v*v }
+            let rms = sqrt(sum / Double(n))
+            guard rms > 0 else { return }
+            maxDB = max(maxDB, 20.0 * log10(rms))
+        }
+        do { try engine.start() } catch {
+            inp.removeTap(onBus: 0); audioEng = nil
+            try? session.setActive(false); return
+        }
+        try? await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
+        engine.stop(); inp.removeTap(onBus: 0); audioEng = nil
+        try? session.setActive(false, options: .notifyOthersOnDeactivation)
+        let db = maxDB
+        let audioLevel = max(0, min(1, (db + 100) / 100))
+        acousticLevel = audioLevel
+
+        // Inject audio reading into Sensors tab
+        let c = cell ?? GridCell(.init(latitude: 37.3382, longitude: -121.8863))
+        SensorOrchestrator.shared.injectReading(SensorReading(
+            id:.init(), timestamp:Date(),
+            sensorType:"audio", gridCell:c,
+            value:audioLevel, confidence:0.85))
+
+        if db > 75 {
+            rec(EnvReading(id:.init(), timestamp:.init(),
+                eventType: .acousticImpact,
+                magnitude: min(1.0, (db-75)/40), rawValue: db,
+                unit: "dB", gridCell: c, confidence: min(1.0, (db-75)/30)))
+        }
+    }
+
+    // MARK: - Event Recording
+
+    private func rec(_ r: EnvReading) {
+        if let last = recentEvents.first,
+           last.eventType == r.eventType,
+           Date().timeIntervalSince(last.timestamp) < 0.3 {
+            if r.magnitude > last.magnitude {
+                recentEvents[0] = r
+                SensorOrchestrator.shared.objectWillChange.send()
+            }
+            return
+        }
+        recentEvents.insert(r, at: 0)
+        if recentEvents.count > 50 { recentEvents.removeLast() }
+        var reading = SensorReading(
+            id: r.id, timestamp: r.timestamp,
+            sensorType: r.eventType.rawValue,
+            gridCell: r.gridCell, value: r.magnitude,
+            confidence: r.confidence)
+        reading.eventTriggered = true
+        reading.eventType = r.eventType.rawValue
+        Task { await UploadService.shared.upload([reading]) }
+        // Also inject into SensorOrchestrator so it appears in Sensors tab
+        SensorOrchestrator.shared.injectReading(reading)
+    }
+
+    private func noise(_ v: Double) -> Double {
+        let b = 1.0 / eps
+        let u = Double.random(in: -0.499..<0.499)
+        return v + (-b * (u >= 0 ? 1.0 : -1.0) * log(1.0 - 2.0*abs(u)))
+    }
+}

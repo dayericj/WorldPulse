@@ -1,0 +1,1325 @@
+COMPLETE SESSION HANDOFF DOCUMENT
+
+WorldPulse Unified
+
+iOS Planetary Sensor Network
+
+Session 5 — UX, Backend AI, NOAA SBIR, and Business Strategy
+
+Field
+
+Value
+
+App Name
+
+WorldPulse Unified (icon label: WorldPulse)
+
+Bundle ID
+
+io.worldpulse.app
+
+Source Code
+
+~/Desktop/WorldPulse/Sources/
+
+Xcode Project
+
+~/Desktop/WorldPulse/WorldPulse.xcodeproj
+
+Target Device
+
+iPhone 15 Pro Max, iOS 18+
+
+TestFlight
+
+Active — beta testers enrolled, latest build uploaded
+
+Backend Status
+
+backendLive = false — all data stored locally
+
+Backend URL
+
+https://api.worldpulse.io/v1 (not yet deployed)
+
+NOAA Correlation
+
+Pearson r = 0.97 against NOAA ASOS (10-device pilot, Palo Alto CA)
+
+Device Altitude
+
+24.3m (GPS calibrated) — +3.04 hPa sea level offset
+
+Session Date
+
+June 2026
+
+How to use this document
+
+This document is a complete handoff for continuing WorldPulse Unified development in a new chat session. Share it at the start of the next session. It covers: (1) app architecture and current state, (2) all changes made in Session 5, (3) pending items, (4) backend AI development plan, (5) business strategy and NOAA SBIR status, (6) frontend updates needed when backend goes live.
+
+1. Project Overview
+
+WorldPulse Unified is a privacy-first iOS application that transforms iPhones into nodes in the world's most precise environmental sensor network. The app passively collects barometric pressure, seismic motion, acoustic level, network quality, compute availability, GPS grid cell, and anonymized health signals from consenting devices. All data is processed locally with only anonymized 5km grid-cell aggregates transmitted to the backend.
+
+The platform's primary scientific contribution is barometric pressure observation at unprecedented density. A 10-device pilot in Palo Alto, California produced a Pearson correlation coefficient of r = 0.97 against NOAA ASOS instruments — establishing iPhone barometers as scientifically valid supplementary sensors for atmospheric monitoring.
+
+1.1 App Structure — 5 Tabs
+
+Tab
+
+Icon
+
+Contains
+
+Key Views
+
+Planet
+
+globe.americas.fill
+
+NetworkTabView — Dashboard + Environment segmented
+
+DashboardView, EnvironmentalView
+
+My Data
+
+waveform.path.ecg
+
+MyDataTabView — Score/Wellness/Health/Sensors segmented
+
+ScoreView, WellnessView, HealthView, SensorsView
+
+Global Events
+
+antenna.radiowaves.left.and.right
+
+GlobalEventsTabView — Your Events/Global Alerts segmented
+
+NamedEventFeedView, AlertsView
+
+Cities
+
+building.2.fill
+
+CommunityScoreView — city rankings, neighborhoods
+
+CommunityScoreView
+
+Privacy
+
+lock.shield.fill
+
+PrivacyView — About, Zero PII, export, delete
+
+PrivacyView
+
+1.2 Key Singleton Architecture
+
+Singleton
+
+File
+
+Injected As
+
+Critical Pattern
+
+SensorOrchestrator.shared
+
+SensorOrchestrator.swift
+
+@EnvironmentObject so
+
+Calls startAll() from onAppear. lm.delegate = self MUST be set before location starts.
+
+EnvironmentalMonitor.shared
+
+EnvironmentalMonitor.swift
+
+@EnvironmentObject mon
+
+Must be @EnvironmentObject not @StateObject. startMonitoring() called from SensorOrchestrator.startAll() only.
+
+AlertEngine.shared
+
+AlertEngine.swift
+
+@EnvironmentObject ae
+
+Badge count on Global Events tab.
+
+WellnessEngine.shared
+
+WellnessEngine.swift
+
+@ObservedObject engine
+
+computeNow() called on appear — not computeIfStale(). Uses HealthKitSensor.shared.store.
+
+UploadService.shared
+
+UploadService.swift
+
+Actor — async only
+
+backendLive = false. currentIOSVersion stored at init time.
+
+BatteryPolicy.shared
+
+BatteryPolicy.swift
+
+Direct access
+
+Accelerometer: 0/2/5/20 Hz by battery level (critical/low/normal/charging).
+
+2. All Changes Made in Session 5
+
+2.1 UX Restructure
+
+Change
+
+Status
+
+Notes
+
+10 tabs → 5 tabs restructure
+
+✅ Done
+
+NetworkTabView, MyDataTabView, GlobalEventsTabView created. Must be manually added to Xcode target.
+
+Onboarding copy updated
+
+✅ Done
+
+'Your iPhone is already a sensor. WorldPulse puts it to work.' Screen 2 shows 3 event types. Screen 3 shows grid cell privacy.
+
+Environment gauges context labels
+
+✅ Done
+
+Normal range/Low/High pressure, No motion/Light/Moderate/Strong, Quiet/Moderate/Loud.
+
+Sensor tab context labels
+
+✅ Done
+
+sensorDisplayName() and sensorLabel() show WiFi/LTE/5G, Still/Light/Strong motion, etc.
+
+Community → Cities rename
+
+✅ Done
+
+CommunityScoreView navigationTitle updated. Tab label updated in MainTabView.
+
+Network tab → Planet rename
+
+✅ Done
+
+MainTabView label updated.
+
+About WorldPulse Unified in Privacy tab
+
+✅ Done
+
+Clean card at top of Privacy tab with what app does and what it detects.
+
+Wellness explanation added
+
+✅ Done
+
+WHAT IS THIS SCORE? section added above signal breakdown in componentsGrid().
+
+Health explanation added
+
+✅ Done
+
+Explanation for baseline deviation and individual signals added.
+
+Score explanation card added
+
+✅ Done
+
+How contribution works + 3 pills (Readings, Anomalies, Streaks) in ScoreView.
+
+My Data tab segmented order
+
+✅ Done
+
+Score / Wellness / Health / Sensors. Health shortened from Network Health to fit segmented control.
+
+Sea Level + Station Pressure display
+
+✅ Done
+
+Both labeled in Environment tab. hPa + inHg bold monospaced for SLP. Station shows hPa only.
+
+Privacy tab Delete button moved
+
+✅ Done
+
+Delete Sensor Readings moved below Export Summary CSV.
+
+Dashboard privacy badge
+
+✅ Done
+
+Green lock shield in toolbar. Removed duplicate.
+
+App name WorldPulse Unified
+
+✅ Done
+
+CFBundleDisplayName = WorldPulse Unified. CFBundleName = WorldPulse (icon label).
+
+2.2 Technical Changes
+
+Change
+
+Status
+
+Notes
+
+GPS altitude calibration
+
+✅ Done
+
+Captured in locationManager:didUpdateLocations. 24.3m Palo Alto. Cached 7 days in wp_altitude_m. Switches to startMonitoringSignificantLocationChanges after calibration.
+
+Station + Sea Level pressure in CSV
+
+✅ Done
+
+stationPressureHPa and seaLevelPressureHPa added to SensorReading model and CSV export. Both stored in EnvironmentalMonitor.
+
+Seismic threshold raised to 2.0g
+
+✅ Done
+
+processMotionMag threshold: 0.5g → 2.0g. Events hidden from UI. Data still in pipeline at 2.0g+.
+
+Seismic hidden from Environment UI
+
+✅ Done
+
+visibleEvents filter excludes .seismicTremor from Recent Detections. Seismic card removed from What This Network Detects.
+
+Seismic gauge removed from Environment
+
+✅ Done
+
+EGauge(t:"Seismic") removed. Status banner shows 'Barometric · Acoustic' not 'Barometric · Seismic · Acoustic'.
+
+Accelerometer 10Hz → 5Hz
+
+✅ Done
+
+BatteryPolicy.swift case .normal: return 5. Halves accelerometer battery impact.
+
+BGAppRefreshTask registered
+
+✅ Done
+
+io.worldpulse.fetch registered in AppDelegate. scheduleAppRefresh() called from didFinishLaunching and applicationDidEnterBackground.
+
+allowsBackgroundLocationUpdates = true
+
+✅ Done
+
+Set in SensorOrchestrator.startAll() location setup block.
+
+lm.delegate = self added
+
+✅ Done
+
+Set before requestWhenInUseAuthorization() and startUpdatingLocation() in startAll().
+
+Location heartbeat in background
+
+✅ Done
+
+locationManager:didUpdateLocations calls self.heartbeat() on every location update.
+
+ios_version CSV field fixed
+
+✅ Done
+
+currentIOSVersion stored at UploadService actor init time using ProcessInfo. Falls back correctly for old readings.
+
+device_token CSV field fixed
+
+✅ Done
+
+flatMap to handle empty strings. Falls back to worldPulseDeviceToken().
+
+Population deviation score renamed
+
+✅ Done
+
+HealthView: 'Population deviation score' → 'Your baseline deviation'.
+
+Wellness computeNow on Dashboard
+
+✅ Done
+
+Dashboard calls computeNow() not computeIfStale() — matches Wellness tab score.
+
+Dashboard navigation title fixed
+
+✅ Done
+
+'WorldPulse Unified' → 'WorldPulse' in DashboardView.
+
+Duplicate SensorsView timer removed
+
+⚠️ Partial
+
+Two identical onReceive timers still present in SensorsView. Low priority but should be cleaned up.
+
+3. Critical Pending Items
+
+Most Important Next Action
+
+Background execution is not reliably working. WorldPulse only collects data in the foreground or when the device moves 500m+. This means pilot data is foreground-only — insufficient for multi-device NOAA correlation. Must fix before approaching Professor Dawson.
+
+Item
+
+Priority
+
+Notes
+
+Background execution validation
+
+❌ Missing
+
+Walk test: 500m with phone locked, check Privacy tab reading count. Significant location changes not reliable for stationary devices. Options: (1) always-on startUpdatingLocation for pilot, (2) silent APNs push every 15 min via backend.
+
+Silent APNs push notifications
+
+❌ Missing
+
+Most reliable background mechanism. Requires backend cron job. Sends silent push every 15 min — app wakes, calls heartbeat(), records readings. Fixes background execution immediately once backend is live.
+
+Backend deployment
+
+❌ Missing
+
+backendLive = false. No data leaving device. MVP: EC2 + PostgreSQL + /v1/readings/batch endpoint. ~$80/month. Flip backendLive = true once live.
+
+Laplace noise application
+
+❌ Missing
+
+privacyEpsilon logged (1.0) but Laplace noise not applied. Required before government pitch. Apply at server aggregation layer.
+
+Keychain storage for device token
+
+⚠️ Partial
+
+Token currently in UserDefaults (wp_device_token_v1). Should be Keychain for production security.
+
+AES file encryption at rest
+
+❌ Missing
+
+JSONL files unencrypted on disk. Required for HIPAA compliance before any government deployment.
+
+Real air quality API
+
+❌ Missing
+
+airScore() uses simulated AQI. Wire to EPA AirNow API or backend /v1/air-quality endpoint.
+
+Duplicate SensorsView timer
+
+⚠️ Partial
+
+Two identical onReceive(Timer) blocks in SensorsView. Remove one — minor cleanup.
+
+Station pressure inHg
+
+🔄 Pending
+
+Station pressure shows hPa only. Could add inHg conversion. Low priority.
+
+Debug print cleanup
+
+🔄 Pending
+
+Some WorldPulse debug prints may remain. Search for print statements before App Store submission.
+
+4. Sensor Pipeline Reference
+
+4.1 Active Sensors
+
+Sensor
+
+Framework
+
+Rate
+
+Threshold
+
+Battery
+
+UI Visible
+
+Location
+
+CLLocationManager
+
+Significant changes (~500m)
+
+—
+
+Low
+
+Yes — grid cell
+
+Motion
+
+CMMotionManager (mp)
+
+5 Hz normal
+
+> 1.6g total mag
+
+Low
+
+Yes — motion gauge
+
+Audio
+
+AVAudioEngine
+
+2s per 60s normal
+
+Real mic (granted)
+
+Low
+
+Yes — acoustic gauge
+
+Network
+
+NWPathMonitor
+
+Event-driven
+
+Path changes
+
+Negligible
+
+Yes — sensors tab
+
+Compute
+
+UIDevice
+
+30s heartbeat
+
+Battery level
+
+Negligible
+
+Yes — sensors tab
+
+Barometric
+
+CMAltimeter
+
+Event-driven
+
+Pressure change
+
+Negligible
+
+Yes — pressure gauges
+
+Health
+
+HealthKit
+
+Every 6 hours
+
+Authorization
+
+Negligible
+
+Yes — Health tab
+
+Seismic
+
+Via SensorOrchestrator.mp
+
+5 Hz feed
+
+> 2.0g user accel
+
+Low
+
+NO — pipeline only
+
+4.2 Critical Architecture Patterns
+
+Motion sharing: SensorOrchestrator.mp feeds raw mag to EnvironmentalMonitor.processMotionMag(). Prevents dual CMMotionManager conflict on real device. NEVER start a second CMMotionManager.
+
+Singleton injection: All singletons @EnvironmentObject not @StateObject in views. WorldPulseApp passes .environmentObject(EnvironmentalMonitor.shared).
+
+HealthKit store: WellnessEngine uses HealthKitSensor.shared.store not its own store instance.
+
+Location delegate: lm.delegate = self MUST be set before requestWhenInUseAuthorization() and startUpdatingLocation(). Missing delegate caused crash with requestLocation().
+
+Seismic hidden: rec() does NOT record seismic events to recentEvents. SensorOrchestrator.injectReading() called for pipeline only. 2.0g threshold.
+
+Barometric normalization: stationPressure = raw. currentPressure = station + (altitude_m / 8.0) = sea level. Both stored in CSV.
+
+4.3 CSV Schema (24 fields)
+
+Field
+
+Description
+
+Notes
+
+timestamp_utc
+
+ISO 8601 UTC
+
+timestamp_local
+
+Local time with offset
+
+utc_offset
+
+e.g. -07:00
+
+sensor_type
+
+barometric, motion, audio, etc.
+
+value
+
+Normalized 0.0–1.0
+
+barometric: hPa/1100
+
+confidence
+
+0.0–1.0
+
+grid_lat
+
+5km grid cell latitude index
+
+floor(lat/0.045)
+
+grid_lon
+
+5km grid cell longitude index
+
+floor(lon/0.045)
+
+grid_resolution_km
+
+Always 5.0
+
+device_id_token
+
+Daily rotating SHA-256 (16 chars)
+
+Stored in wp_device_token_v1
+
+app_version
+
+CFBundleShortVersionString
+
+ios_version
+
+ProcessInfo.operatingSystemVersionString
+
+Stored at actor init
+
+battery_level
+
+0.0–1.0
+
+is_charging
+
+true/false
+
+location_accuracy_m
+
+GPS accuracy meters
+
+location_method
+
+significant
+
+privacy_epsilon
+
+1.0
+
+Differential privacy parameter
+
+anonymization_version
+
+v1
+
+event_triggered
+
+true/false
+
+event_type
+
+seismic_tremor, barometric_drop, etc.
+
+altitude_m
+
+GPS-calibrated altitude
+
+Cached in wp_altitude_m
+
+altitude_offset_hpa
+
+altitude_m / 8.0
+
+Pressure correction
+
+station_pressure_hpa
+
+Raw barometer reading
+
+NEW Session 5
+
+sea_level_pressure_hpa
+
+Altitude-normalized pressure
+
+NEW Session 5
+
+5. Background Execution
+
+Current Status
+
+Three mechanisms implemented but not fully validated. App reliably collects data in foreground. Background collection only triggers on significant location changes (~500m movement) or BGAppRefreshTask (iOS-controlled, may fire infrequently on new apps). Silent APNs push is the missing piece — requires backend to implement.
+
+Mechanism
+
+Status
+
+Trigger
+
+Reliability
+
+startUpdatingLocation (foreground)
+
+✅ Working
+
+App active
+
+100% — foreground only
+
+startMonitoringSignificantLocationChanges
+
+✅ Implemented
+
+~500m movement or cell tower change
+
+Low for stationary devices
+
+BGAppRefreshTask io.worldpulse.fetch
+
+✅ Implemented
+
+iOS schedules every 15+ min
+
+Low — iOS throttles new apps
+
+BGProcessingTask io.worldpulse.upload
+
+✅ Implemented
+
+Device idle
+
+Low — upload only
+
+Silent APNs push
+
+❌ Missing
+
+Backend cron every 15 min
+
+High — most reliable mechanism
+
+Background Test Protocol
+
+Launch app — let run 30 seconds
+
+Note reading count in Privacy tab
+
+Lock iPhone and walk 500m+ (5-6 city blocks)
+
+Return and reopen app
+
+Check Privacy tab reading count — should have increased
+
+If count unchanged — background execution not working. Switch to always-on startUpdatingLocation for pilot.
+
+6. Backend Development Plan
+
+6.1 Phase 1 — MVP (6-8 weeks, ~$80/month)
+
+Goal
+
+Get real data flowing. Unblock the Dawson conversation. Fix background execution via silent APNs push.
+
+Infrastructure: AWS EC2 t3.medium + RDS PostgreSQL db.t3.micro + S3. Domain: api.worldpulse.io
+
+API framework: FastAPI (Python) — async, OpenAPI auto-docs, NumPy native
+
+Key endpoints: POST /v1/readings/batch, GET /v1/pressure/grid, POST /v1/events/confirm, POST /v1/device/register, GET /v1/health
+
+Silent APNs push: Cron job every 15 min sends silent push to all registered devices. App wakes, calls heartbeat(), records readings. FIXES BACKGROUND EXECUTION.
+
+Flip backendLive = true in UploadService.swift once /v1/readings/batch is live. One line change activates entire pipeline.
+
+NOAA ASOS correlation: Nightly automated comparison. Pearson r becomes live metric updated every 24 hours.
+
+6.2 Phase 2 — AI Correlation Engine (2-3 months, ~$200/month)
+
+Cross-device event confirmation: DBSCAN clustering — 3+ devices, spatial coherence > 0.7, duration > 10 min = confirmed event
+
+ML bias correction: Random forest per-device. Reduces MAE from ~2 hPa to ~0.3 hPa (McNicholas & Mass 2018)
+
+Kriging interpolation: Continuous pressure field from sparse observations. ML-learned variogram parameters
+
+NLP event descriptions: Fine-tuned Llama 3 8B generates human-readable event titles and detail text automatically
+
+Federated learning server: Flower (flwr) FedAvg aggregation. Receives gradients only — no raw data. Min 50 devices per round
+
+NWS advisory cross-reference: Auto-confirm events against NWS CAP alerts API. Makes 'Confirmed by NWS 3h 42m later' real
+
+6.3 Phase 3 — Research & Government API (3-4 months, ~$500/month)
+
+NetCDF export: CF-1.8 compliant pressure analysis fields. Compatible with NOAA UFS and ADCIRC boundary condition ingestion
+
+ADCIRC real-time feed: fort.221/fort.222 format via SFTP + S3 to UT Austin. 15-minute update cadence
+
+Research API: JWT authenticated. 1,000 req/day research tier, unlimited government tier
+
+Differential privacy at aggregation: Laplace noise with epsilon = 1.0 at server layer. zCDP composition accounting
+
+K-anonymity: Minimum 5 devices per grid cell before output suppression
+
+6.4 Phase 4 — Scale & Monetization (4-6 months, ~$1,500-8,000/month)
+
+TimescaleDB migration: PostgreSQL extension for time-series. No migration required
+
+Auto-scaling: EC2 auto-scaling group + ALB. Target 1,000 concurrent uploads, < 200ms p99
+
+Data licensing: Reinsurance tier ($5K-50K/year): Swiss Re, Munich Re. Government tier: NOAA Phase III transition
+
+Storm surge prediction: PINN (Physics-Informed Neural Network) combining WorldPulse + GFS + ADCIRC bathymetry
+
+7. AI Backend Capabilities
+
+Three AI Categories
+
+NOAA SBIR FY26 explicitly prioritizes Citizen Science, Artificial Intelligence, and Data and Cloud Computing. WorldPulse Unified addresses all three through: (1) Machine Learning — CoreML anomaly detection, ML bias correction, storm surge PINN, kriging; (2) Adaptive Behavior — federated learning, per-device calibration, seasonal baseline adaptation, BGTask optimization; (3) Automation — NOAA correlation pipeline, event detection, NLP description generation, NetCDF export.
+
+AI Capability
+
+Category
+
+Location
+
+Phase
+
+Key Benefit
+
+CoreML anomaly detection
+
+ML
+
+On-device
+
+Phase 1
+
+Replaces hardcoded 1.5 hPa threshold with learned decision boundary
+
+ML bias correction (McNicholas 2018)
+
+ML
+
+Server
+
+Phase 1
+
+Reduces MAE from ~2 hPa to ~0.3 hPa per device
+
+Automated NOAA correlation
+
+Automation
+
+Server
+
+Phase 1
+
+r=0.97 becomes live daily metric not manual calculation
+
+Kriging + ML variogram
+
+ML
+
+Server
+
+Phase 1
+
+Continuous pressure field from sparse observations
+
+Automated QC pipeline
+
+Automation
+
+Server
+
+Phase 1
+
+Every reading scored in < 5ms before database entry
+
+Federated learning (FedAvg)
+
+Adaptive
+
+On-device + Server
+
+Phase 2
+
+Network improves without raw data leaving devices
+
+Per-device adaptive calibration
+
+Adaptive
+
+Server
+
+Phase 2
+
+Longer enrollment = tighter calibration per device
+
+Seasonal baseline adaptation
+
+Adaptive
+
+Server
+
+Phase 2
+
+Dynamic anomaly thresholds replace static 1000-1025 hPa
+
+Storm surge prediction (PINN)
+
+ML + Predictive
+
+Server
+
+Phase 2
+
+2-6 hour lead time for Gulf Coast surge events
+
+NLP event descriptions
+
+NLP
+
+Server
+
+Phase 2
+
+Auto-generates human-readable event text from structured data
+
+BGTask scheduling optimization
+
+Adaptive
+
+Server
+
+Phase 2
+
+LSTM predicts movement windows for optimal wake scheduling
+
+Health outbreak detection
+
+Predictive
+
+Server
+
+Phase 3
+
+Population HRV deviation — 2-3 week outbreak early warning
+
+Automated NetCDF generation
+
+Automation
+
+Server
+
+Phase 3
+
+CF-1.8 pressure fields every 15 min for UFS/ADCIRC
+
+ADCIRC real-time feed
+
+Automation
+
+Server
+
+Phase 3
+
+fort.221/222 boundary condition stream to UT Austin
+
+8. Frontend Updates Needed When Backend Goes Live
+
+Nothing to build yet
+
+All frontend updates below are blocked by backend endpoints that don't exist yet. Build backend Phase 1 MVP first, flip backendLive = true, then implement each update as the corresponding endpoint goes live.
+
+Update
+
+Priority
+
+Effort
+
+Unblocked By
+
+backendLive = true in UploadService.swift
+
+Critical
+
+1 line
+
+POST /v1/readings/batch live
+
+Real event feed in Global Events tab
+
+High
+
+2-3 hours
+
+GET /v1/events/confirmed live
+
+Real air quality API in Wellness tab
+
+High
+
+1 hour
+
+GET /v1/air-quality live
+
+Dynamic pressure baseline context labels
+
+Medium
+
+1 hour
+
+GET /v1/baseline/grid live
+
+Anomaly flag display in Sensors tab
+
+Medium
+
+1 hour
+
+Anomaly score in API response
+
+Per-device NOAA r in Score/Impact section
+
+Medium
+
+2 hours
+
+GET /v1/validation/device live
+
+NLP event descriptions wired
+
+Low
+
+30 min
+
+NLP service live (auto-populated)
+
+Federated learning privacy disclosure
+
+Low
+
+30 min
+
+MLUpdateTask implemented
+
+Active signals from backend on Dashboard
+
+High
+
+2 hours
+
+GET /v1/events/active live
+
+9. Business Strategy
+
+9.1 Key Contact — Professor Clint N. Dawson
+
+Priority Action
+
+Professor Clint N. Dawson — Cockrell Family Regents Chair, University of Texas at Austin. Director, Computational Hydraulics Group, Oden Institute. Creates ADCIRC hurricane storm surge prediction model used by FEMA/NWS/Army Corps of Engineers. Connected to USACE, ERDC, Los Alamos, NOAA.
+
+CANNOT APPROACH YET — pilot data is foreground-only. Need real multi-device background data first. Fix background execution → get 30 days of real multi-device data → then email Dawson with briefing paper.
+
+9.2 NOAA SBIR FY26 Phase I — Primary Funding Target
+
+Amount: Up to $120,000 Phase I. Up to $400,000 Phase II.
+
+Solicitation release: Mid-October 2026 (estimated).
+
+Proposal due: Mid-January 2027 (estimated).
+
+Focus areas: Citizen Science · Artificial Intelligence · Data and Cloud Computing — WorldPulse hits all three.
+
+Preliminary result: r = 0.97 against NOAA ASOS. Cites Mass & Madaus 2014, Madaus & Mass 2017, McNicholas & Mass 2018.
+
+Key differentiator: iOS-first (barometer in every iPhone), GPS altitude normalization, GDPR privacy architecture, federated learning.
+
+Phase II pathway: ADCIRC integration with Professor Dawson, UT Austin. Gulf Coast hurricane season deployment.
+
+9.3 Contests Evaluated
+
+Contest
+
+Fit
+
+Deadline
+
+Decision
+
+NOAA SBIR FY26 Phase I
+
+Excellent
+
+Jan 2027
+
+SUBMIT — primary target
+
+NASA SBIR BAA 2026
+
+Poor
+
+May 21, 2026
+
+MISSED — wrong mission (satellite/space focus)
+
+UNICEF Climate Innovation
+
+Moderate
+
+May 17, 2026
+
+MISSED — requires emerging market registration
+
+AI Weather Quest (ECMWF/WMO)
+
+None
+
+Aug 2025
+
+CLOSED — forecasting models not sensor networks
+
+Climate Tech Trailblazer Prize
+
+Moderate
+
+TBD
+
+MONITOR — good for visibility and investor intro
+
+9.4 Revenue Path
+
+Reinsurance data licensing (fastest): Swiss Re, Munich Re, RenaissanceRe. $5K-50K/year. Real-time pressure gradient API for storm loss estimation. Closes in 90 days vs 36-month government cycle.
+
+Government SBIR Phase III: Operational NOAA observing system integration. Multi-year contract. Requires Phase I + Phase II success first.
+
+University research partnerships: Free data access with data use agreement. Builds publication pipeline and credibility for SBIR.
+
+9.5 Recommended Timeline
+
+Period
+
+Action
+
+June–July 2026
+
+Fix background execution. Get 30 days real multi-device data. Deploy backend MVP.
+
+August 2026
+
+Email Professor Dawson with briefing paper. Get university co-investigator attached to proposal.
+
+September 2026
+
+Draft NOAA SBIR proposal narrative. Refine technical abstract. Approach reinsurance contacts.
+
+October 2026
+
+NOAA SBIR FY26 solicitation releases. Submit immediately.
+
+January 2027
+
+NOAA SBIR Phase I proposal deadline.
+
+Spring 2027
+
+NOAA Phase I award announcement. Begin Phase II planning with Dawson.
+
+10. Documents Produced This Session
+
+Document
+
+Filename
+
+Purpose
+
+Dawson Briefing Paper
+
+WorldPulse_Unified_Briefing_Dawson.docx
+
+Technical briefing for Professor Clint N. Dawson, UT Austin. NOAA 0.97 correlation, ADCIRC integration proposal, 3-phase research collaboration.
+
+Session 4 Handoff
+
+WorldPulse_Unified_Handoff_Session4.docx
+
+Previous session developer handoff. Architecture, fixes, pending items, roadmap.
+
+NOAA SBIR Abstract (original)
+
+WorldPulse_NOAA_SBIR_Abstract.docx
+
+First version — feasibility study framing with 3 Mass/Madaus citations.
+
+NOAA SBIR Abstract (AI-enhanced)
+
+WorldPulse_NOAA_SBIR_Abstract_AI.docx
+
+Updated with AI capabilities section, Objective 5 (federated learning), expanded innovation table.
+
+AI Architecture Document
+
+WorldPulse_AI_Architecture.docx
+
+Complete AI backend technical reference. ML, adaptive behavior, automation. Includes code samples.
+
+Session 5 Handoff (this doc)
+
+WorldPulse_Unified_Handoff_Session5.docx
+
+This document. Complete handoff for next chat session.
+
+11. UserDefaults Keys & Info.plist
+
+11.1 UserDefaults Keys
+
+Key
+
+Type
+
+Description
+
+wp_onboarded
+
+Bool
+
+Onboarding completed flag. False = show onboarding on next launch.
+
+wp_token
+
+String
+
+SHA-256 upload token for backend authentication.
+
+wp_device_token_v1
+
+String
+
+Daily rotating 16-char device identifier.
+
+wp_device_token_date
+
+Date
+
+Token rotation date — regenerates if not same calendar day.
+
+wp_altitude_m
+
+Double
+
+GPS-calibrated device altitude in meters. 24.3m for Palo Alto.
+
+wp_altitude_date
+
+Date
+
+Altitude calibration date. Recalibrates after 7 days or if abs(cached) < 1.0m.
+
+wp_confirmed_events_v2
+
+Int
+
+Confirmed event contribution count.
+
+wp_seismic_contrib_v2
+
+Int
+
+Seismic data contribution count.
+
+wp_storm_contrib_v2
+
+Int
+
+Storm data contribution count.
+
+11.2 Info.plist Background Modes
+
+UIBackgroundModes: location, fetch, processing
+
+BGTaskSchedulerPermittedIdentifiers: io.worldpulse.upload, io.worldpulse.fetch
+
+CFBundleDisplayName: WorldPulse Unified
+
+CFBundleName: WorldPulse (icon label)
+
+NSLocationWhenInUseUsageDescription, NSLocationAlwaysAndWhenInUseUsageDescription
+
+NSMicrophoneUsageDescription, NSHealthShareUsageDescription, NSMotionUsageDescription
+
+12. Start of Next Session Checklist
+
+Read this first in the next chat
+
+Paste this entire document into the next chat session at the start. Then work through the checklist below in order. The single highest-impact action is fixing background execution — everything else (Dawson, NOAA SBIR, backend) depends on having real multi-device data.
+
+1. Background execution test: Walk test — 500m with phone locked. Check Privacy tab reading count before and after. If unchanged, implement always-on startUpdatingLocation.
+
+2. Backend MVP: Set up EC2 + PostgreSQL. Implement POST /v1/readings/batch. Flip backendLive = true. Implement silent APNs push cron job.
+
+3. Collect 30 days of real data: 10 devices, background execution working, CSV export with all fields populated.
+
+4. Email Professor Dawson: Send WorldPulse_Unified_Briefing_Dawson.docx. Reference r=0.97 correlation. Propose meeting.
+
+5. NOAA SBIR prep: Watch for FY26 solicitation in October 2026. Submit WorldPulse_NOAA_SBIR_Abstract_AI.docx as foundation for full proposal.
+
+6. Frontend AI updates: Once backend Phase 1 live, implement 9 frontend updates per Section 8. Start with backendLive = true and real event feed.
+
+7. Reinsurance outreach: Contact Swiss Re and Munich Re once backend is live and producing real pressure fields. $5K-50K/year first revenue target.
+
+WorldPulse Unified — Session 5 Complete Handoff  |  June 2026
+
+Paste this document into next chat session to continue development
