@@ -44,7 +44,7 @@
 		070C68892FB56214006838B2 /* NetworkTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkTabView.swift; sourceTree = "<group>"; };
 		07479C8E2FFD918F005ABFA4 /* DemoMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoMode.swift; sourceTree = "<group>"; };
 		07B37B262F9E9C030055CF71 /* BatteryPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatteryPolicy.swift; sourceTree = "<group>"; };
-		07E3D1B62FA1716200587540 /* WorldPulse.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; name = WorldPulse.entitlements; path = WorldPulse/WorldPulse.entitlements; sourceTree = "<group>"; };
+		07E3D1B62FA1716200587540 /* WorldPulse.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; name = WorldPulse.entitlements; path = Sources/WorldPulse.entitlements; sourceTree = "<group>"; };
 		07E3D1B72FA172A000587540 /* HealthKitSensor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthKitSensor.swift; sourceTree = "<group>"; };
 		07E3D1B82FA172A000587540 /* HealthView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthView.swift; sourceTree = "<group>"; };
 		07E3D1BB2FA1769500587540 /* SimulatorSensorFeed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SimulatorSensorFeed.swift; sourceTree = "<group>"; };
@@ -271,7 +271,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_ENTITLEMENTS = WorldPulse/WorldPulse.entitlements;
+				CODE_SIGN_ENTITLEMENTS = Sources/WorldPulse.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 4;
 				DEVELOPMENT_TEAM = J96D29KFT5;
@@ -314,7 +314,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_ENTITLEMENTS = WorldPulse/WorldPulse.entitlements;
+				CODE_SIGN_ENTITLEMENTS = Sources/WorldPulse.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 4;
 				DEVELOPMENT_TEAM = J96D29KFT5;
