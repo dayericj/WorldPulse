@@ -149,7 +149,7 @@ class CommunityScoreManager: ObservableObject {
         // This works immediately without waiting for significant location change
         // Get accurate location for geocoding
         // Try: 1) stored GPS, 2) one-time request, 3) grid cell, 4) default
-        let location: CLLocation
+        let location: CLLocation?
         if let realLoc = SensorOrchestrator.shared.lastLocation {
             location = realLoc
         } else if let oneLoc = await LocationHelper.shared.requestOneTimeLocation() {
@@ -160,11 +160,13 @@ class CommunityScoreManager: ObservableObject {
             let lon = Double(cell.lon) * 0.045 + 0.0225
             location = CLLocation(latitude: lat, longitude: lon)
         } else {
-            location = CLLocation(latitude: 37.3382, longitude: -121.8863)
+            location = nil   // no location yet — don't pretend to be in San Jose
         }
 
-        await reverseGeocode(location)
-        updateNearbyGridCells(from: location)
+        if let location {
+            await reverseGeocode(location)
+            updateNearbyGridCells(from: location)
+        }
 
         // Step 3: Update user city with real data
         updateUserCity()
@@ -194,17 +196,16 @@ class CommunityScoreManager: ObservableObject {
     }
 
     private func updateUserCity() {
-        // Calculate weekly signals — use real local count
-        // Scale up to represent grid cell (multiple devices)
-        let weeklyEstimate = userLocalReadings * 7 // extrapolate to week
+        // Real counts only: readings stored on this device. (Previously the
+        // total was multiplied by 7 and 30 to "extrapolate" weekly/monthly.)
 
         let userCity = CitySignal(
             id: .init(),
             cityName: userCityName,
             countryCode: "US",
             flag: "🇺🇸",
-            weeklySignals: max(weeklyEstimate, userLocalReadings),
-            monthlySignals: userLocalReadings * 30,
+            weeklySignals: userLocalReadings,
+            monthlySignals: userLocalReadings,
             activeDevices: 1, // just you for now
             topEventType: "Environmental monitoring",
             topEventIcon: "sensor.tag.radiowaves.forward",
@@ -224,7 +225,7 @@ class CommunityScoreManager: ObservableObject {
         let baseLon = location.coordinate.longitude
 
         // Generate nearby grid cells (5km grid)
-        let offsets: [(Double, Double)] = [
+        let allOffsets: [(Double, Double)] = [
             (0, 0),
             (0.045, 0),
             (-0.045, 0),
@@ -233,6 +234,11 @@ class CommunityScoreManager: ObservableObject {
             (0.045, 0.065),
             (-0.045, -0.065),
         ]
+
+        // Without a live backend there is no data for neighboring cells, so
+        // non-demo builds show only the user's own cell. Demo builds keep the
+        // illustrative neighbors (Debug / WORLDPULSE_DEMO builds only).
+        let offsets = DemoMode.isEnabled ? allOffsets : [allOffsets[0]]
 
         // Build initial rankings with coordinates
         let rankings: [GridCellRanking] = offsets.enumerated().map { i, offset in

@@ -9,6 +9,7 @@ struct WorldPulseApp: App {
     @StateObject private var cm = ConsentManager()
     @StateObject private var so = SensorOrchestrator.shared
     @StateObject private var ae = AlertEngine.shared
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
@@ -42,6 +43,14 @@ struct WorldPulseApp: App {
                 }
             }
         }
+        // applicationDidEnterBackground is not delivered under the SwiftUI
+        // scene lifecycle, so backgrounding is handled here instead.
+        .onChange(of: scenePhase) { phase in
+            guard phase == .background else { return }
+            appDelegate.scheduleAppRefresh()
+            appDelegate.scheduleBackgroundUpload()
+            Task { await so.forceFlush() }
+        }
     }
 }
 
@@ -63,7 +72,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
                 task.setTaskCompleted(success: false)
                 return
             }
-            Task { await UploadService.shared.handleBackgroundUpload(task: t) }
+            UploadService.shared.handleBackgroundUpload(task: t)
         }
 
         // Register background fetch task — iOS schedules every 15+ min
@@ -74,6 +83,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
             task.expirationHandler = { task.setTaskCompleted(success: false) }
             Task { @MainActor in
                 SensorOrchestrator.shared.heartbeat()
+                await SensorOrchestrator.shared.forceFlush()
                 task.setTaskCompleted(success: true)
                 self.scheduleAppRefresh()
             }
@@ -86,12 +96,6 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         scheduleBackgroundUpload()
 
         return true
-    }
-
-    func applicationDidEnterBackground(_ application: UIApplication) {
-        // Reschedule when entering background
-        scheduleAppRefresh()
-        scheduleBackgroundUpload()
     }
 
     func scheduleAppRefresh() {

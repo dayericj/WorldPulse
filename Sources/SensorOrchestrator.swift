@@ -40,6 +40,8 @@ class SensorOrchestrator: NSObject, ObservableObject {
     @Published var recentReadings: [SensorReading] = []
     @Published var currentCell: GridCell?
     @Published var contributionScore: Int = 0
+    /// Readings persisted on this device (ReadingStore archive).
+    @Published var storedReadingCount: Int = 0
 
     private let lm  = CLLocationManager()
     private let mp  = MotionProcessor()
@@ -59,6 +61,13 @@ class SensorOrchestrator: NSObject, ObservableObject {
     private var consents: [ConsentCategory: Bool] = [:]
     private let eps: Double = 1.0
     private var lastUIUpdate: Date = .distantPast
+    private var autoFlushTask: Task<Void, Never>?
+    private let localTimestampFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        f.timeZone = TimeZone.current
+        return f
+    }()
 
     // MARK: - Start / Stop
 
@@ -128,38 +137,26 @@ class SensorOrchestrator: NSObject, ObservableObject {
             activeSensors.insert("health")
             Task { @MainActor in
                 let granted = await HealthKitSensor.shared.requestAuthorization()
-                let cell = self.currentCell ?? GridCell(
-                    .init(latitude: 37.3382, longitude: -121.8863))
-                if granted {
+                // Readings are only recorded once a real location fix exists.
+                if granted, let cell = self.currentCell {
                     HealthKitSensor.shared.startSampling(gridCell: cell)
                 }
             }
         }
 
-        // Inject startup readings synchronously so UI never shows empty
-        let startupCell = currentCell ?? GridCell(
-            .init(latitude: 37.3382, longitude: -121.8863))
-        let netVal = lastNetworkValue > 0 ? lastNetworkValue : (nm.currentPath.status == .satisfied ? 1.0 : 0.0)
-        let compVal = computeAvailabilityScore()
-        let r1 = SensorReading(id:.init(), timestamp:Date(),
-            sensorType:"network", gridCell:startupCell,
-            value:netVal, confidence:0.95)
-        let r2 = SensorReading(id:.init(), timestamp:Date(),
-            sensorType:"compute", gridCell:startupCell,
-            value:compVal, confidence:0.9)
-        let r3 = SensorReading(id:.init(), timestamp:Date(),
-            sensorType:"location", gridCell:startupCell,
-            value:1.0, confidence:0.9)
-        recentReadings = [r3, r2, r1]
-        buf.append(contentsOf: [r1, r2, r3])
+        // Record an initial heartbeat only if we already have a real location.
+        // Readings are never attributed to a placeholder grid cell.
+        if currentCell != nil { heartbeat() }
+        Task { [weak self] in
+            let n = await ReadingStore.shared.totalCount()
+            self?.storedReadingCount = n
+        }
 
         // Calibrate altitude for pressure normalization
         calibrateAltitude()
 
         // Start EnvironmentalMonitor so seismic/baro work on all tabs
-        let envCell = currentCell ?? GridCell(
-            .init(latitude: 37.3382, longitude: -121.8863))
-        EnvironmentalMonitor.shared.startMonitoring(cell: envCell)
+        EnvironmentalMonitor.shared.startMonitoring(cell: currentCell)
         activeSensors.insert("barometric")
         activeSensors.insert("seismic")
         activeSensors.insert("audio")
@@ -168,25 +165,9 @@ class SensorOrchestrator: NSObject, ObservableObject {
         startAutoFlush()
     }
 
-    // Called by BGAppRefreshTask when app is in background
-    func backgroundHeartbeat() async {
-        print("WorldPulse: background heartbeat")
-        let c = currentCell ?? GridCell(
-            .init(latitude: 37.3382, longitude: -121.8863))
-        let netVal = lastNetworkValue > 0 ? lastNetworkValue : (nm.currentPath.status == .satisfied ? 1.0 : 0.0)
-        let r1 = SensorReading(id:.init(), timestamp:Date(),
-            sensorType:"network", gridCell:c, value:netVal, confidence:0.95)
-        let r2 = SensorReading(id:.init(), timestamp:Date(),
-            sensorType:"compute", gridCell:c,
-            value:computeAvailabilityScore(), confidence:0.9)
-        let r3 = SensorReading(id:.init(), timestamp:Date(),
-            sensorType:"location", gridCell:c, value:1.0, confidence:0.9)
-        await UploadService.shared.upload([r1, r2, r3])
-    }
-
     func heartbeat() {
-        let c = currentCell ?? GridCell(
-            .init(latitude: 37.3382, longitude: -121.8863))
+        // No real location yet → nothing to attribute readings to.
+        guard let c = currentCell else { return }
         // Use last known network value from handleNet
         // NWPathMonitor.currentPath is unreliable outside the update handler
         let netVal = lastNetworkValue
@@ -210,10 +191,7 @@ class SensorOrchestrator: NSObject, ObservableObject {
 
         // Notify score view to update
         ContributionScoreManager.shared.objectWillChange.send()
-        if !buf.isEmpty {
-            let b = buf; buf = []
-            Task { await UploadService.shared.upload(b) }
-        }
+        flushBuffer()
         objectWillChange.send()
     }
 
@@ -237,8 +215,7 @@ class SensorOrchestrator: NSObject, ObservableObject {
                 // Forward to seismic detection regardless of currentCell
                 EnvironmentalMonitor.shared.processMotionMag(mag: mag)
                 guard let self else { return }
-                let c = self.currentCell ?? GridCell(
-                    .init(latitude: 37.3382, longitude: -121.8863))
+                guard let c = self.currentCell else { return }
                 // Cooldown — max one motion reading per 2 seconds
                 let now = Date()
                 guard now.timeIntervalSince(self.lastMotionTime) > 2.0 else { return }
@@ -394,8 +371,15 @@ self.rec(SensorReading(
 
     private func handleNet(_ p: NWPath) {
         guard activeSensors.contains("network") else { return }
-        let c = currentCell ?? GridCell(.init(latitude: 37.3382, longitude: -121.8863))
+        let val = Self.networkQuality(p)
+        lastNetworkValue = val  // cache for heartbeat
+        guard let c = currentCell else { return }
+        rec(SensorReading(id:.init(), timestamp:.init(),
+            sensorType:"network", gridCell:c, value:val, confidence:0.95))
+        ContributionScoreManager.shared.recordReading(type:.networkReading, gridCell:c)
+    }
 
+    private static func networkQuality(_ p: NWPath) -> Double {
         // Encode richer network quality signal:
         // 1.0 = WiFi connected (highest quality)
         // 0.8 = Cellular 5G
@@ -422,10 +406,7 @@ self.rec(SensorReading(
             val = 0.5
         }
 
-        lastNetworkValue = val  // cache for heartbeat
-        rec(SensorReading(id:.init(), timestamp:.init(),
-            sensorType:"network", gridCell:c, value:val, confidence:0.95))
-        ContributionScoreManager.shared.recordReading(type:.networkReading, gridCell:c)
+        return val
     }
 
     // MARK: - Policy Watcher
@@ -527,98 +508,33 @@ self.rec(SensorReading(
         return (score * 100).rounded() / 100  // Round to 2dp
     }
 
-    // MARK: - Simulator Support
-
-    // Allows SimulatorSensorFeed to inject readings directly
-    func injectReading(_ reading: SensorReading) {
-        // Enrich with metadata
-        var r = reading
-        r.deviceIdToken       = worldPulseDeviceToken()
-        r.altitudeM           = deviceAltitudeM
-        // Pressure correction: +1 hPa per 8m altitude
-        r.altitudeOffsetHPa   = deviceAltitudeM / 8.0
-        let dev = UIDevice.current
-        if !dev.isBatteryMonitoringEnabled { dev.isBatteryMonitoringEnabled = true }
-        let bat = Double(dev.batteryLevel)
-        r.batteryLevel        = bat >= 0 ? bat : 0.99
-        r.isCharging          = dev.batteryState == .charging || dev.batteryState == .full
-        r.iosVersion          = dev.systemVersion
-        r.appVersion          = Bundle.main.infoDictionary?[
-                                "CFBundleShortVersionString"] as? String ?? "1.0"
-        r.privacyEpsilon      = eps
-        r.anonymizationVersion = "v1"
-        r.gridResolutionKm    = 5.0
-        let lf = ISO8601DateFormatter()
-        lf.formatOptions = [.withInternetDateTime]
-        lf.timeZone = TimeZone.current
-        r.localTimestamp = lf.string(from: r.timestamp)
-        let os = TimeZone.current.secondsFromGMT(for: r.timestamp)
-        r.utcOffset = String(format:"%+03d:%02d", os/3600, abs(os%3600)/60)
-
-        recentReadings.insert(r, at: 0)
-        if recentReadings.count > 50 { recentReadings.removeLast() }
-        lastUIUpdate = Date()
-        contributionScore += 1
-        buf.append(r)
-        // Write immediately when buffer hits 5
-        if buf.count >= 5 {
-            let b = buf; buf = []
-            Task { await UploadService.shared.upload(b) }
-        }
-    }
-
-    // MARK: - Force Flush
-    // Called by export button to ensure all buffered readings are written
-
-    func forceFlush() async {
-        guard !buf.isEmpty else { return }
-        let b = buf
-        buf = []
-        Task { await UploadService.shared.upload(b) }
-    }
-
-    // Auto-flush every 30 seconds — guarantees data is written
-    // even when buffer never reaches threshold of 5
-    private func calibrateAltitude() {
-        let cached = UserDefaults.standard.double(forKey: "wp_altitude_m")
-        let calibDate = UserDefaults.standard.object(forKey: "wp_altitude_date") as? Date
-        if abs(cached) > 1.0, let date = calibDate,
-           Date().timeIntervalSince(date) < 7 * 24 * 3600 {
-            deviceAltitudeM = cached
-            altitudeCalibrated = true
-                        return
-        }
-        // Altitude will be set when GPS location arrives in delegate
-            }
-
-    
-    private func startAutoFlush() {
-        Task { @MainActor [weak self] in
-            while true {
-                try? await Task.sleep(nanoseconds: 30_000_000_000)
-                guard let self = self else { break }
-                await self.forceFlush()
-            }
-        }
-    }
-
     // MARK: - Recording
+    //
+    // Every reading — from this class, EnvironmentalMonitor, HealthKitSensor
+    // or the simulator feed — goes through record(): enrich with device
+    // metadata, show in the UI, buffer, and persist via UploadService
+    // (which writes to ReadingStore before attempting any network upload).
+
+    /// Entry point for readings produced outside this class.
+    func injectReading(_ reading: SensorReading) {
+        record(reading, locationMethod: nil)
+    }
 
     private func rec(_ reading: SensorReading) {
-        // Enrich reading with device metadata for pilot CSV
+        record(reading, locationMethod: "significant")
+    }
+
+    private func record(_ reading: SensorReading, locationMethod: String?) {
         var r = reading
         r.deviceIdToken       = worldPulseDeviceToken()
         r.altitudeM           = deviceAltitudeM
         // Pressure correction: +1 hPa per 8m altitude
         r.altitudeOffsetHPa   = deviceAltitudeM / 8.0
 
-        // Battery — ensure monitoring is enabled
         let device = UIDevice.current
-        if !device.isBatteryMonitoringEnabled {
-            device.isBatteryMonitoringEnabled = true
-        }
+        if !device.isBatteryMonitoringEnabled { device.isBatteryMonitoringEnabled = true }
         let rawBattery = Double(device.batteryLevel)
-        r.batteryLevel        = rawBattery >= 0 ? rawBattery : 0.99
+        r.batteryLevel        = rawBattery >= 0 ? rawBattery : -1.0   // -1 = unknown
         r.isCharging          = device.batteryState == .charging
                                 || device.batteryState == .full
         r.iosVersion          = device.systemVersion
@@ -627,36 +543,66 @@ self.rec(SensorReading(
         r.privacyEpsilon      = eps
         r.anonymizationVersion = "v1"
         r.gridResolutionKm    = 5.0
-        r.locationMethod      = "significant"
+        if let method = locationMethod { r.locationMethod = method }
+        if let acc = lastLocation?.horizontalAccuracy, acc >= 0 {
+            r.locationAccuracyM = acc
+        }
 
         // Local timestamp for NOAA correlation
-        let localFormatter = ISO8601DateFormatter()
-        localFormatter.formatOptions = [.withInternetDateTime]
-        localFormatter.timeZone = TimeZone.current
-        r.localTimestamp = localFormatter.string(from: r.timestamp)
-
-        // UTC offset e.g. "-07:00" for PDT
+        r.localTimestamp = localTimestampFormatter.string(from: r.timestamp)
         let offsetSeconds = TimeZone.current.secondsFromGMT(for: r.timestamp)
-        let offsetHours = offsetSeconds / 3600
-        let offsetMins  = abs(offsetSeconds % 3600) / 60
-        r.utcOffset = String(format: "%+03d:%02d", offsetHours, offsetMins)
-        buf.append(r)
-        contributionScore += 1
+        r.utcOffset = String(format: "%+03d:%02d",
+                             offsetSeconds / 3600, abs(offsetSeconds % 3600) / 60)
 
-        // Update UI — no throttle needed, heartbeat fires every 30s
         recentReadings.insert(r, at: 0)
         if recentReadings.count > 50 { recentReadings.removeLast() }
+        lastUIUpdate = Date()
+        contributionScore += 1
 
-        // Batch upload every 5 readings (was 50 — too slow for simulator)
-        if buf.count >= 5 {
-            let b = buf; buf = []
-            Task { await UploadService.shared.upload(b) }
+        buf.append(r)
+        if buf.count >= 5 { flushBuffer() }
+    }
+
+    /// Hands buffered readings to UploadService, which persists them first.
+    private func flushBuffer() {
+        guard !buf.isEmpty else { return }
+        let b = buf
+        buf = []
+        Task { await UploadService.shared.upload(b) }
+    }
+
+    /// Persist buffered readings now and wait until they are on disk.
+    /// Called on backgrounding, by background tasks and before export.
+    func forceFlush() async {
+        guard !buf.isEmpty else { return }
+        let b = buf
+        buf = []
+        await UploadService.shared.upload(b)
+    }
+
+    // Auto-flush every 30 seconds so the buffer never holds readings for long.
+    // Started once, even though startAll() runs on every consent change.
+    private func startAutoFlush() {
+        guard autoFlushTask == nil else { return }
+        autoFlushTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                guard let self else { break }
+                await self.forceFlush()
+            }
         }
     }
 
-    private func noise(_ v: Double) -> Double {
-        let b = 1.0/eps; let u = Double.random(in:-0.499..<0.499)
-        return v + (-b * (u >= 0 ? 1.0 : -1.0) * log(1.0 - 2.0*abs(u)))
+    private func calibrateAltitude() {
+        let cached = UserDefaults.standard.double(forKey: "wp_altitude_m")
+        let calibDate = UserDefaults.standard.object(forKey: "wp_altitude_date") as? Date
+        if abs(cached) > 1.0, let date = calibDate,
+           Date().timeIntervalSince(date) < 7 * 24 * 3600 {
+            deviceAltitudeM = cached
+            altitudeCalibrated = true
+            return
+        }
+        // Altitude will be set when GPS location arrives in delegate
     }
 }
 
@@ -673,7 +619,15 @@ extension SensorOrchestrator: CLLocationManagerDelegate {
                 Task { @MainActor [weak self] in
             guard let self else { return }
             let c = GridCell(coord)
+            let isFirstFix = self.currentCell == nil
             self.currentCell = c
+            // HealthKit sampling waits for a real location (see startAll).
+            if isFirstFix,
+               self.consents[.healthSignals] == true,
+               HealthKitSensor.shared.isAuthorized,
+               HealthKitSensor.shared.lastSignalDate == nil {
+                HealthKitSensor.shared.startSampling(gridCell: c)
+            }
             self.lastLocation = l
             self.rec(SensorReading(
                 id:.init(), timestamp:.init(),

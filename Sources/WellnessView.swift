@@ -242,7 +242,7 @@ struct WellnessView: View {
                     Text("300+").font(.caption2).foregroundColor(.white.opacity(0.3))
                 }
             } else {
-                Text("Fetching air quality for your area...")
+                Text("Air quality data not connected yet")
                     .font(.caption).foregroundColor(.white.opacity(0.4))
             }
         }

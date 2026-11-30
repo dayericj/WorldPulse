@@ -213,6 +213,11 @@ struct PrivacyView: View {
             try? FileManager.default.removeItem(at: file)
             deleted += 1
         }
+        // Clear the upload outbox too, so deleted readings are never sent.
+        Task {
+            await ReadingStore.shared.deleteAll()
+            await MainActor.run { SensorOrchestrator.shared.storedReadingCount = 0 }
+        }
         // Reset counter
         counter.count = 0
         print("WorldPulse: deleted \(deleted) reading files")
@@ -270,46 +275,38 @@ struct PrivacyView: View {
         try? FileManager.default.createDirectory(
             at: dataDir, withIntermediateDirectories: true)
 
-        // Check for existing data
-        let files = (try? FileManager.default.contentsOfDirectory(
-            at: dataDir, includingPropertiesForKeys: nil)) ?? []
-        let jsonlFiles = files.filter { $0.pathExtension == "jsonl" }
-
-        // If no data yet, create a sample file
-        if jsonlFiles.isEmpty {
-            let today = ISO8601DateFormatter().string(from: Date()).prefix(10)
-            let sampleFile = dataDir.appendingPathComponent("readings_\(today).jsonl")
-            var sample = ""
-            let sampleReadings = [
-                ("location", 1.0), ("motion", 0.01),
-                ("network", 1.0), ("compute", 0.7)
-            ]
-            for (type, val) in sampleReadings {
-                let line = """
-                    {"id":"\(UUID().uuidString)","timestamp":"\(ISO8601DateFormatter().string(from:Date()))","sensorType":"\(type)","gridCell":{"lat":829,"lon":-2709},"value":\(val),"confidence":0.9}
-                    """
-                sample += line.trimmingCharacters(in: .whitespaces) + "\n"
+        // Flush anything still buffered in memory, then export. If nothing has
+        // been recorded, say so — never generate placeholder rows (this used
+        // to write fake readings with a fixed Palo Alto grid cell).
+        Task {
+            await SensorOrchestrator.shared.forceFlush()
+            let recorded = ((try? FileManager.default.contentsOfDirectory(
+                at: dataDir, includingPropertiesForKeys: nil)) ?? [])
+                .contains { $0.pathExtension == "jsonl" }
+            guard recorded else {
+                exportStatus = "No readings recorded yet"
+                showStatus = true
+                return
             }
-            try? sample.write(to: sampleFile, atomically: true, encoding: .utf8)
-            exportStatus = "Created sample data"
-        }
-
-        // Use appropriate export format
-        if summary {
-            Task {
-                let url = UploadService.shared.exportSummaryCSV()
-                if let url = url {
+            if summary {
+                if let url = await UploadService.shared.exportSummaryCSV() {
                     exportURL = url
                     exportStatus = "Summary ready"
                     showStatus = true
                     DispatchQueue.main.asyncAfter(deadline:.now()+0.3) {
                         showExport = true
                     }
+                } else {
+                    exportStatus = "No readings recorded yet"
+                    showStatus = true
                 }
+            } else {
+                writeFullCSV(dataDir: dataDir)
             }
-            return
         }
+    }
 
+    private func writeFullCSV(dataDir: URL) {
         // Build full CSV
         var csv = [
             "timestamp_utc","timestamp_local","utc_offset",
@@ -318,7 +315,8 @@ struct PrivacyView: View {
             "device_id_token","app_version","ios_version",
             "battery_level","is_charging","location_accuracy_m",
             "location_method","privacy_epsilon","anonymization_version",
-            "event_triggered","event_type"
+            "event_triggered","event_type",
+            "station_pressure_hpa","sea_level_pressure_hpa","altitude_m"
         ].joined(separator:",") + "\n"
         let allFiles = (try? FileManager.default.contentsOfDirectory(
             at: dataDir, includingPropertiesForKeys: nil)) ?? []
@@ -354,6 +352,9 @@ struct PrivacyView: View {
                 let evtTrig  = json["eventTriggered"] as? Bool ?? false
                 let evtType  = json["eventType"] as? String ?? ""
                 let gridRes  = json["gridResolutionKm"] as? Double ?? 5.0
+                let stationP = json["stationPressureHPa"] as? Double ?? 0
+                let seaLevelP = json["seaLevelPressureHPa"] as? Double ?? 0
+                let altM     = json["altitudeM"] as? Double ?? 0
 
                 // Compute local timestamp from UTC
                 let localTs2: String
@@ -386,7 +387,10 @@ struct PrivacyView: View {
                     String(format:"%.2f", epsilon),
                     anonVer,
                     evtTrig ? "true" : "false",
-                    evtType
+                    evtType,
+                    stationP > 0 ? String(format:"%.4f", stationP) : "",
+                    seaLevelP > 0 ? String(format:"%.4f", seaLevelP) : "",
+                    String(format:"%.2f", altM)
                 ].joined(separator:",") + "\n"
                 rowCount += 1
             }

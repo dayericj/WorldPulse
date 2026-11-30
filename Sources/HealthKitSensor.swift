@@ -145,8 +145,7 @@ class HealthKitSensor: ObservableObject {
 
         // Write health reading to SensorOrchestrator so it appears in Sensors tab
         Task { @MainActor in
-            let cell = SensorOrchestrator.shared.currentCell ?? GridCell(
-                .init(latitude: 37.3382, longitude: -121.8863))
+            guard let cell = SensorOrchestrator.shared.currentCell else { return }
             SensorOrchestrator.shared.injectReading(SensorReading(
                 id: .init(), timestamp: Date(),
                 sensorType: "health", gridCell: cell,
@@ -163,15 +162,8 @@ class HealthKitSensor: ObservableObject {
 
         // Only transmit if deviation is significant
         if compositeScore >= signalThreshold {
-            let reading = SensorReading(
-                id: .init(),
-                timestamp: Date(),
-                sensorType: "health",
-                gridCell: gridCell,
-                value: compositeScore,  // deviation score only — no raw health data
-                confidence: min(0.95, Double(validDeviations.count) / 4.0 * 0.95)
-            )
-            await UploadService.shared.upload([reading])
+            // The deviation score is already recorded above via injectReading;
+            // uploading it again here created duplicate readings.
             ContributionScoreManager.shared.recordReading(
                 type: .locationReading, gridCell: gridCell)
 
@@ -301,10 +293,11 @@ class HealthKitSensor: ObservableObject {
     // Return small realistic deviations so the sensor feels live.
 
     private func simulatedDeviation(for metric: String) -> Double? {
-        guard !HKHealthStore.isHealthDataAvailable() ||
-              ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"] != nil else {
-            return nil
-        }
+        // Simulator only. On real devices (including ones without HealthKit)
+        // missing data stays missing instead of being invented.
+        #if !targetEnvironment(simulator)
+        return nil
+        #else
         // Small random deviation — realistic baseline noise
         let base: Double
         switch metric {
@@ -315,6 +308,7 @@ class HealthKitSensor: ObservableObject {
         default:            base = 0.05
         }
         return base + Double.random(in: -0.02...0.02)
+        #endif
     }
 
     // MARK: - Metrics Display

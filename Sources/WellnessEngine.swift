@@ -41,9 +41,8 @@ class WellnessEngine: ObservableObject {
     // Call this explicitly — never from init
     func computeNow() async {
         // Ensure HealthKit is sampling before computing wellness
-        let cell = SensorOrchestrator.shared.currentCell ?? GridCell(
-            .init(latitude: 37.3382, longitude: -121.8863))
-        if HealthKitSensor.shared.isAuthorized,
+        if let cell = SensorOrchestrator.shared.currentCell,
+           HealthKitSensor.shared.isAuthorized,
            HealthKitSensor.shared.lastSignalDate == nil {
             HealthKitSensor.shared.startSampling(gridCell: cell)
         }
@@ -167,18 +166,11 @@ class WellnessEngine: ObservableObject {
         }
     }
 
+    /// No real air-quality source is wired up yet (EPA AirNow is the planned
+    /// source). Until then airQuality stays nil and the UI shows it as
+    /// unavailable — previously this generated a random AQI.
     func fetchAirQuality(for gridCell: GridCell) {
-        let hour = Calendar.current.component(.hour, from: Date())
-        let base = (hour >= 7 && hour <= 9) ||
-                   (hour >= 17 && hour <= 19) ? 65 : 42
-        let aqi  = base + Int.random(in: -10...15)
-        airQuality = AirQualityReading(
-            aqi: aqi,
-            category: aqiCategory(aqi),
-            primaryPollutant: aqi > 100 ? "PM2.5" : "O3",
-            timestamp: Date())
-        // Trigger recompute so wellness score includes air quality
-        Task { await computeIfStale() }
+        airQuality = nil
     }
 
     // MARK: - Component Scores (sequential, not parallel)
@@ -220,8 +212,7 @@ class WellnessEngine: ObservableObject {
                 sortDescriptors:nil
             ) { _, samples, error in
                 guard let s = samples as? [HKCategorySample] else {
-                        let fallback = 0.70 + Double.random(in:-0.10...0.10)
-                    cont.resume(returning: max(0, min(1, fallback)))
+                    cont.resume(returning: 0.70)   // no data → fixed neutral score
                     return
                 }
                 let asleep: Set<Int> = [
@@ -237,8 +228,7 @@ class WellnessEngine: ObservableObject {
                 // Use neutral score instead of penalizing
                 // Less than 60 mins = watch not worn or data artifact
                 guard mins >= 60 else {
-                    let neutral = 0.70 + Double.random(in: -0.05...0.05)
-                    cont.resume(returning: max(0, min(1, neutral)))
+                    cont.resume(returning: 0.70)   // fixed neutral score
                     return
                 }
                 let score: Double
@@ -364,8 +354,10 @@ class WellnessEngine: ObservableObject {
         return .stable
     }
 
+    /// Used when a signal has no data. Returns the fixed neutral `base`;
+    /// `variance` is ignored (it used to add random noise).
     private func simulated(base: Double, variance: Double) -> Double {
-        min(1.0, max(0.0, base + Double.random(in:-variance...variance)))
+        min(1.0, max(0.0, base))
     }
 
     private func aqiCategory(_ aqi: Int) -> String {

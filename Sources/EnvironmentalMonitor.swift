@@ -15,6 +15,9 @@ class EnvironmentalMonitor: ObservableObject {
     @Published var seismicLevel: Double = 0.0
     @Published var acousticLevel: Double = 0.0
     @Published var isMonitoring = false
+    /// False when microphone access is denied/unavailable. In that case no
+    /// acoustic readings are recorded and acousticLevel stays 0.
+    @Published var audioAvailable = true
 
     private let alt = CMAltimeter()
     private let mm = CMMotionManager()
@@ -58,14 +61,14 @@ class EnvironmentalMonitor: ObservableObject {
                     if granted {
                         self.startAcou()
                     } else {
-                        self.startAmbientAcousticEstimate()
+                        self.markAudioUnavailable()
                     }
                 }
             }
         case .denied:
-            startAmbientAcousticEstimate()
+            markAudioUnavailable()
         @unknown default:
-            startAmbientAcousticEstimate()
+            markAudioUnavailable()
         }
         #endif
     }
@@ -183,7 +186,7 @@ class EnvironmentalMonitor: ObservableObject {
         let now = Date()
         guard now.timeIntervalSince(lastSeisEventTime) > 1.5 else { return }
 
-        let c = cell ?? GridCell(.init(latitude: 37.3382, longitude: -121.8863))
+        guard let c = cell else { return }
         // Thresholds:
         // 0.08g = too sensitive — triggers on phone handling
         // 0.5g  = firm shake / dropped phone
@@ -222,21 +225,12 @@ class EnvironmentalMonitor: ObservableObject {
         }
     }
 
-    private func startAmbientAcousticEstimate() {
-        acousticLevel = Double.random(in: 0.02...0.05)
-        Timer.scheduledTimer(withTimeInterval: 30.0, repeats: true) { [weak self] _ in
-            DispatchQueue.main.async { [weak self] in
-                guard let self = self else { return }
-                let level = Double.random(in: 0.02...0.08)
-                self.acousticLevel = level
-                let c = self.cell ?? GridCell(
-                    .init(latitude: 37.3382, longitude: -121.8863))
-                SensorOrchestrator.shared.injectReading(SensorReading(
-                    id:.init(), timestamp:Date(),
-                    sensorType:"audio", gridCell:c,
-                    value:level, confidence:0.7))
-            }
-        }
+    /// Microphone not available: record nothing. (Previously this injected
+    /// random values labeled as real "audio" readings.)
+    private func markAudioUnavailable() {
+        audioSamplingTask?.cancel()
+        audioAvailable = false
+        acousticLevel = 0
     }
 
     private func takeAudioSample(duration: TimeInterval) async {
@@ -275,7 +269,7 @@ class EnvironmentalMonitor: ObservableObject {
         acousticLevel = audioLevel
 
         // Inject audio reading into Sensors tab
-        let c = cell ?? GridCell(.init(latitude: 37.3382, longitude: -121.8863))
+        guard let c = cell else { return }
         SensorOrchestrator.shared.injectReading(SensorReading(
             id:.init(), timestamp:Date(),
             sensorType:"audio", gridCell:c,
@@ -310,8 +304,8 @@ class EnvironmentalMonitor: ObservableObject {
             confidence: r.confidence)
         reading.eventTriggered = true
         reading.eventType = r.eventType.rawValue
-        Task { await UploadService.shared.upload([reading]) }
-        // Also inject into SensorOrchestrator so it appears in Sensors tab
+        // Inject into SensorOrchestrator, which persists and uploads it.
+        // (Previously also uploaded directly here, creating duplicates.)
         SensorOrchestrator.shared.injectReading(reading)
     }
 

@@ -3,10 +3,222 @@ import BackgroundTasks
 import CryptoKit
 import Security
 
+// MARK: - ReadingStore
+//
+// Durable, append-only storage for every SensorReading the app records.
+//
+// Two files are written for each reading:
+//   1. Archive  — Documents/WorldPulse_Data/readings_YYYY-MM-DD.jsonl (UTC day)
+//      The permanent local record. PrivacyView's CSV export, the reading
+//      counters, and "Delete Sensor Readings" all operate on this folder.
+//   2. Outbox   — Application Support/WorldPulse/outbox.jsonl
+//      Readings not yet accepted by the backend. Lines are removed only
+//      after the server returns HTTP 2xx, so nothing is lost when the
+//      network drops (e.g. during a storm) or the app is killed.
+//
+// One JSON object per line, encoded with ISO-8601 dates, which matches the
+// format PrivacyView's exporter already parses.
+actor ReadingStore {
+    static let shared = ReadingStore()
+
+    /// Outbox is trimmed to this many readings (oldest dropped first) so a
+    /// long backend outage cannot fill the device.
+    static let maxOutboxLines = 50_000
+
+    private let fm = FileManager.default
+    private let encoder: JSONEncoder
+    private let decoder: JSONDecoder
+    private let dayFormatter: DateFormatter
+    private var cachedCount: Int?
+
+    init() {
+        let e = JSONEncoder()
+        e.dateEncodingStrategy = .iso8601
+        encoder = e
+        let d = JSONDecoder()
+        d.dateDecodingStrategy = .iso8601
+        decoder = d
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "UTC")
+        f.dateFormat = "yyyy-MM-dd"
+        dayFormatter = f
+    }
+
+    // MARK: Locations
+
+    nonisolated var archiveDirectory: URL {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        return docs.appendingPathComponent("WorldPulse_Data", isDirectory: true)
+    }
+
+    private var outboxURL: URL {
+        let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return support
+            .appendingPathComponent("WorldPulse", isDirectory: true)
+            .appendingPathComponent("outbox.jsonl")
+    }
+
+    private func archiveURL(for date: Date) -> URL {
+        archiveDirectory.appendingPathComponent("readings_\(dayFormatter.string(from: date)).jsonl")
+    }
+
+    private func archiveFiles() -> [URL] {
+        let files = (try? fm.contentsOfDirectory(
+            at: archiveDirectory, includingPropertiesForKeys: nil)) ?? []
+        return files
+            .filter { $0.pathExtension == "jsonl" }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
+    // MARK: Write
+
+    /// Persists readings to the archive and the outbox.
+    /// Returns the total number of archived readings afterwards.
+    @discardableResult
+    func append(_ readings: [SensorReading]) -> Int {
+        let before = totalCount()   // count before writing, so new lines aren't double-counted
+        guard !readings.isEmpty else { return before }
+
+        // Group by UTC day so a batch spanning midnight lands in the right files.
+        var byFile: [URL: Data] = [:]
+        var outboxData = Data()
+        var written = 0
+        for r in readings {
+            guard var line = try? encoder.encode(r) else { continue }
+            line.append(0x0A) // "\n"
+            byFile[archiveURL(for: r.timestamp), default: Data()].append(line)
+            outboxData.append(line)
+            written += 1
+        }
+        for (url, data) in byFile { appendData(data, to: url) }
+        appendData(outboxData, to: outboxURL)
+        trimOutboxIfNeeded()
+
+        let newCount = before + written
+        cachedCount = newCount
+        return newCount
+    }
+
+    private func appendData(_ data: Data, to url: URL) {
+        guard !data.isEmpty else { return }
+        do {
+            try fm.createDirectory(at: url.deletingLastPathComponent(),
+                                   withIntermediateDirectories: true)
+            if !fm.fileExists(atPath: url.path) {
+                // Readable after first unlock so background tasks can write/upload.
+                fm.createFile(atPath: url.path, contents: nil, attributes: [
+                    .protectionKey: FileProtectionType.completeUntilFirstUserAuthentication
+                ])
+            }
+            let handle = try FileHandle(forWritingTo: url)
+            defer { try? handle.close() }
+            try handle.seekToEnd()
+            try handle.write(contentsOf: data)
+        } catch {
+            #if DEBUG
+            print("WorldPulse ReadingStore: write failed for \(url.lastPathComponent): \(error)")
+            #endif
+        }
+    }
+
+    // MARK: Read
+
+    /// Total readings in the archive. Cached after the first full count.
+    func totalCount() -> Int {
+        if let c = cachedCount { return c }
+        var n = 0
+        for f in archiveFiles() { n += lineCount(of: f) }
+        cachedCount = n
+        return n
+    }
+
+    /// Every archived reading, oldest first. Used for the summary CSV export.
+    func allReadings() -> [SensorReading] {
+        archiveFiles().flatMap { decodeLines(of: $0) }
+    }
+
+    /// Oldest readings waiting for upload, plus how many outbox lines they
+    /// came from (undecodable lines are counted so they get cleared too).
+    func outboxBatch(limit: Int) -> (readings: [SensorReading], lineCount: Int) {
+        let lines = nonEmptyLines(of: outboxURL)
+        let slice = lines.prefix(limit)
+        let readings = slice.compactMap { try? decoder.decode(SensorReading.self, from: Data($0.utf8)) }
+        return (readings, slice.count)
+    }
+
+    func outboxCount() -> Int { lineCount(of: outboxURL) }
+
+    // MARK: Remove
+
+    /// Drops the first `count` lines of the outbox after a successful upload.
+    func removeFromOutbox(count: Int) {
+        guard count > 0 else { return }
+        let remaining = nonEmptyLines(of: outboxURL).dropFirst(count)
+        rewriteOutbox(Array(remaining))
+    }
+
+    /// Deletes all local readings (archive + outbox).
+    func deleteAll() {
+        for f in archiveFiles() { try? fm.removeItem(at: f) }
+        try? fm.removeItem(at: outboxURL)
+        cachedCount = 0
+    }
+
+    /// Forget the cached count, e.g. after files were deleted outside the store.
+    func invalidateCount() { cachedCount = nil }
+
+    // MARK: Helpers
+
+    private func trimOutboxIfNeeded() {
+        let lines = nonEmptyLines(of: outboxURL)
+        guard lines.count > Self.maxOutboxLines else { return }
+        rewriteOutbox(Array(lines.suffix(Self.maxOutboxLines)))
+    }
+
+    private func rewriteOutbox(_ lines: [String]) {
+        if lines.isEmpty { try? fm.removeItem(at: outboxURL); return }
+        let text = lines.joined(separator: "\n") + "\n"
+        try? Data(text.utf8).write(to: outboxURL, options: [
+            .atomic, .completeFileProtectionUntilFirstUserAuthentication
+        ])
+    }
+
+    private func nonEmptyLines(of url: URL) -> [String] {
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }
+        return text.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
+    }
+
+    private func lineCount(of url: URL) -> Int {
+        guard let data = try? Data(contentsOf: url) else { return 0 }
+        return data.reduce(0) { $1 == 0x0A ? $0 + 1 : $0 }
+    }
+
+    private func decodeLines(of url: URL) -> [SensorReading] {
+        nonEmptyLines(of: url).compactMap {
+            try? decoder.decode(SensorReading.self, from: Data($0.utf8))
+        }
+    }
+}
+
+// MARK: - UploadService
+
 actor UploadService {
     static let shared = UploadService()
-    private var token: String
+
+    /// The backend at `base` is not deployed yet. While this is false, readings
+    /// are stored locally (archive + outbox) and no network requests are made.
+    /// Flip to true once /v1/sensor-data is live; the outbox then drains.
+    static let backendEnabled = false
+
     private let base = "https://api.worldpulse.io/v1"
+    private let batchSize = 500
+    private let token: String
+
+    // Retry state: exponential backoff with jitter, honoring Retry-After.
+    private var consecutiveFailures = 0
+    private var nextAttemptAt: Date = .distantPast
+    private var isFlushing = false
 
     // MARK: — Keychain helpers
     static let keychainKey = "com.worldpulse.device_token"
@@ -43,49 +255,128 @@ actor UploadService {
     }
 
     init() {
-        if let existing = UploadService.readFromKeychain() {
-            token = existing
-        } else {
-            let fresh = SHA256.hash(data: Data(UUID().uuidString.utf8))
-                .compactMap { String(format: "%02x", $0) }.joined()
-            UploadService.writeToKeychain(fresh)
-            token = fresh
-        }
+        token = worldPulseDeviceToken()
     }
 
-    // MARK: — Upload
+    // MARK: — Record + upload
+
+    /// Persists readings locally, then attempts an upload if one is due.
+    /// Readings are never dropped because the network is unavailable.
     func upload(_ r: [SensorReading]) async {
-        guard !r.isEmpty, let url = URL(string: "\(base)/sensor-data") else { return }
-        var req = URLRequest(url: url)
+        guard !r.isEmpty else { return }
+        let count = await ReadingStore.shared.append(r)
+        await MainActor.run { SensorOrchestrator.shared.storedReadingCount = count }
+        _ = await flush()
+    }
+
+    /// Sends outbox batches until it is empty, a request fails, or the task is
+    /// cancelled. Returns true if nothing is left to send (or uploads are off).
+    @discardableResult
+    func flush(ignoreBackoff: Bool = false) async -> Bool {
+        guard Self.backendEnabled else { return true }
+        guard !isFlushing else { return false }
+        guard ignoreBackoff || Date() >= nextAttemptAt else { return false }
+        isFlushing = true
+        defer { isFlushing = false }
+
+        while !Task.isCancelled {
+            let batch = await ReadingStore.shared.outboxBatch(limit: batchSize)
+            if batch.lineCount == 0 { return true }
+            if batch.readings.isEmpty {
+                // Only corrupt lines in this slice — clear them and continue.
+                await ReadingStore.shared.removeFromOutbox(count: batch.lineCount)
+                continue
+            }
+            switch await send(batch.readings) {
+            case .success:
+                await ReadingStore.shared.removeFromOutbox(count: batch.lineCount)
+                consecutiveFailures = 0
+                nextAttemptAt = .distantPast
+            case .rejected:
+                // 4xx other than 408/429: the payload will never be accepted.
+                // Drop it from the outbox (it stays in the local archive).
+                await ReadingStore.shared.removeFromOutbox(count: batch.lineCount)
+            case .retry(let after):
+                consecutiveFailures += 1
+                nextAttemptAt = Date().addingTimeInterval(after ?? backoffDelay())
+                return false
+            }
+        }
+        return false
+    }
+
+    private enum SendResult { case success, rejected, retry(after: TimeInterval?) }
+
+    private func send(_ readings: [SensorReading]) async -> SendResult {
+        guard let url = URL(string: "\(base)/sensor-data") else { return .rejected }
+        var req = URLRequest(url: url, timeoutInterval: 30)
         req.httpMethod = "POST"
         req.addValue("application/json", forHTTPHeaderField: "Content-Type")
         req.addValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         let e = JSONEncoder()
         e.dateEncodingStrategy = .iso8601
-        req.httpBody = try? e.encode(r)
-        _ = try? await URLSession.shared.data(for: req)
+        guard let body = try? e.encode(readings) else { return .rejected }
+        req.httpBody = body
+
+        do {
+            let (_, response) = try await URLSession.shared.data(for: req)
+            guard let http = response as? HTTPURLResponse else { return .retry(after: nil) }
+            switch http.statusCode {
+            case 200...299:
+                return .success
+            case 408, 429, 500...599:
+                let retryAfter = http.value(forHTTPHeaderField: "Retry-After")
+                    .flatMap(TimeInterval.init)
+                return .retry(after: retryAfter)
+            default:
+                return .rejected
+            }
+        } catch {
+            return .retry(after: nil)
+        }
+    }
+
+    /// 30 s, 60 s, 120 s … capped at 1 h, with ±20 % jitter.
+    private func backoffDelay() -> TimeInterval {
+        let exp = min(Double(consecutiveFailures), 7)
+        let base = min(30 * pow(2, exp - 1), 3600)
+        return base * Double.random(in: 0.8...1.2)
     }
 
     // MARK: — Deletion
+
+    /// Deletes all local readings and asks the backend to delete server copies.
     func requestDeletion() async {
-        guard let url = URL(string: "\(base)/users/me/data") else { return }
-        var req = URLRequest(url: url)
+        await ReadingStore.shared.deleteAll()
+        await MainActor.run { SensorOrchestrator.shared.storedReadingCount = 0 }
+        guard Self.backendEnabled,
+              let url = URL(string: "\(base)/users/me/data") else { return }
+        var req = URLRequest(url: url, timeoutInterval: 30)
         req.httpMethod = "DELETE"
         req.addValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         _ = try? await URLSession.shared.data(for: req)
     }
 
     // MARK: — Background
-    func handleBackgroundUpload(task: BGProcessingTask) {
-        task.expirationHandler = { task.setTaskCompleted(success: false) }
-        task.setTaskCompleted(success: true)
+
+    /// Called from the io.worldpulse.upload BGProcessingTask.
+    nonisolated func handleBackgroundUpload(task: BGProcessingTask) {
+        let work = Task {
+            await SensorOrchestrator.shared.forceFlush()
+            let done = await UploadService.shared.flush(ignoreBackoff: true)
+            task.setTaskCompleted(success: done)
+        }
+        task.expirationHandler = {
+            work.cancel()
+            task.setTaskCompleted(success: false)
+        }
     }
 }
 
 // MARK: — Token accessor for SensorOrchestrator
 // Provides the device identity token synchronously for reading enrichment.
-// Reads from Keychain via the same path used by UploadService.init().
-func worldPulseDeviceToken() -> String {
+// The Keychain is read once per launch and cached.
+private let cachedDeviceToken: String = {
     if let existing = UploadService.readFromKeychain() {
         return existing
     }
@@ -93,15 +384,16 @@ func worldPulseDeviceToken() -> String {
         .compactMap { String(format: "%02x", $0) }.joined()
     UploadService.writeToKeychain(fresh)
     return fresh
-}
+}()
+
+func worldPulseDeviceToken() -> String { cachedDeviceToken }
 
 // MARK: — Summary CSV export for PrivacyView
 extension UploadService {
-    /// Fetches readings on the MainActor, builds a CSV, writes to a temp file.
-    /// Called from PrivacyView inside a Task — returns URL? on the MainActor.
-    @MainActor
-    func exportSummaryCSV() -> URL? {
-        let readings = SensorOrchestrator.shared.recentReadings
+    /// Builds a CSV of every archived reading and writes it to a temp file.
+    func exportSummaryCSV() async -> URL? {
+        await SensorOrchestrator.shared.forceFlush()
+        let readings = await ReadingStore.shared.allReadings()
         guard !readings.isEmpty else { return nil }
 
         let header = [
@@ -128,8 +420,8 @@ extension UploadService {
                 r.sensorType,
                 String(format: "%.6f", r.value),
                 String(format: "%.4f", r.confidence),
-                String(format: "%.6f", r.gridCell.lat),
-                String(format: "%.6f", r.gridCell.lon),
+                "\(r.gridCell.lat)",
+                "\(r.gridCell.lon)",
                 String(format: "%.1f", r.gridResolutionKm),
                 String(format: "%.4f", r.stationPressureHPa),
                 String(format: "%.4f", r.seaLevelPressureHPa),
@@ -163,10 +455,9 @@ extension UploadService {
 
 // MARK: — Local reading count for DashboardView
 extension UploadService {
-    /// Returns the number of readings currently held in SensorOrchestrator.
-    /// Called from DashboardView on the MainActor.
+    /// Number of readings stored on this device (archive), for display.
     @MainActor
     func localReadingCount() -> Int {
-        return SensorOrchestrator.shared.recentReadings.count
+        SensorOrchestrator.shared.storedReadingCount
     }
 }
