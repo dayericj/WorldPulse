@@ -450,7 +450,7 @@ self.rec(SensorReading(
             if hz > 0 {
                 if activeSensors.contains("motion") {
                     mp.updateRate(hz)
-                } else {
+                } else if !isInBackground {
                     startMotion(hz: hz)   // restart after a critical-battery stop
                 }
             } else {
@@ -576,6 +576,33 @@ self.rec(SensorReading(
             (backgroundActivitySession as? CLBackgroundActivitySession)?.invalidate()
         }
         backgroundActivitySession = nil
+    }
+
+    // MARK: - Background sensor budget
+    //
+    // While locked, only the science-critical sensors run: barometer +
+    // coarse location (which keeps the app alive). The accelerometer
+    // (seismic is hidden and not used for science yet) and microphone
+    // sampling are paused to cut battery use, and resume in the foreground.
+
+    private(set) var isInBackground = false
+
+    func enterBackground() {
+        guard !isInBackground else { return }
+        isInBackground = true
+        mp.stop()
+        activeSensors.remove("motion")
+        EnvironmentalMonitor.shared.pauseAudio()
+    }
+
+    func enterForeground() {
+        guard isInBackground else { return }
+        isInBackground = false
+        let hz = BatteryPolicy.shared.accelerometerHz
+        if consents[.environmentalSensors] == true, hz > 0 {
+            startMotion(hz: hz)
+        }
+        EnvironmentalMonitor.shared.resumeAudio()
     }
 
     // MARK: - Recording

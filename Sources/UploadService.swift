@@ -30,6 +30,10 @@ actor ReadingStore {
     private let decoder: JSONDecoder
     private let dayFormatter: DateFormatter
     private var cachedCount: Int?
+    /// Outbox line count, loaded once then tracked in memory. Previously the
+    /// whole outbox file was re-read on every append (CPU/battery cost that
+    /// grew with the backlog).
+    private var cachedOutboxCount: Int?
 
     init() {
         let e = JSONEncoder()
@@ -92,7 +96,9 @@ actor ReadingStore {
             written += 1
         }
         for (url, data) in byFile { appendData(data, to: url) }
+        let outboxBefore = outboxCount()
         appendData(outboxData, to: outboxURL)
+        cachedOutboxCount = outboxBefore + written
         trimOutboxIfNeeded()
 
         let newCount = before + written
@@ -147,7 +153,12 @@ actor ReadingStore {
         return (readings, slice.count)
     }
 
-    func outboxCount() -> Int { lineCount(of: outboxURL) }
+    func outboxCount() -> Int {
+        if let c = cachedOutboxCount { return c }
+        let c = lineCount(of: outboxURL)
+        cachedOutboxCount = c
+        return c
+    }
 
     // MARK: Remove
 
@@ -163,6 +174,7 @@ actor ReadingStore {
         for f in archiveFiles() { try? fm.removeItem(at: f) }
         try? fm.removeItem(at: outboxURL)
         cachedCount = 0
+        cachedOutboxCount = 0
     }
 
     /// Forget the cached count, e.g. after files were deleted outside the store.
@@ -171,12 +183,13 @@ actor ReadingStore {
     // MARK: Helpers
 
     private func trimOutboxIfNeeded() {
+        guard outboxCount() > Self.maxOutboxLines else { return }   // cheap check
         let lines = nonEmptyLines(of: outboxURL)
-        guard lines.count > Self.maxOutboxLines else { return }
         rewriteOutbox(Array(lines.suffix(Self.maxOutboxLines)))
     }
 
     private func rewriteOutbox(_ lines: [String]) {
+        cachedOutboxCount = lines.count
         if lines.isEmpty { try? fm.removeItem(at: outboxURL); return }
         let text = lines.joined(separator: "\n") + "\n"
         try? Data(text.utf8).write(to: outboxURL, options: [

@@ -211,7 +211,9 @@ class EnvironmentalMonitor: ObservableObject {
     private func startAcou() {
         audioSamplingTask?.cancel()
         audioSamplingTask = Task { [weak self] in
-            while self?.isMonitoring == true {
+            // Check cancellation explicitly: `try? Task.sleep` swallows the
+            // CancellationError, so without this the loop never stopped.
+            while !Task.isCancelled, self?.isMonitoring == true {
                 let policy = BatteryPolicy.shared
                 let duration = policy.audioSampleDuration
                 let interval = policy.audioSampleInterval
@@ -223,6 +225,24 @@ class EnvironmentalMonitor: ObservableObject {
                 try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
             }
         }
+    }
+
+    /// Stop periodic microphone sampling (used while the app is backgrounded).
+    func pauseAudio() {
+        audioSamplingTask?.cancel()
+        audioSamplingTask = nil
+    }
+
+    /// Resume microphone sampling if it is available and permitted.
+    func resumeAudio() {
+        guard isMonitoring, audioAvailable, audioSamplingTask == nil else { return }
+        #if targetEnvironment(simulator)
+        startAcou()
+        #else
+        if AVAudioSession.sharedInstance().recordPermission == .granted {
+            startAcou()
+        }
+        #endif
     }
 
     /// Microphone not available: record nothing. (Previously this injected

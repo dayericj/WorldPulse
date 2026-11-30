@@ -31,7 +31,9 @@ struct WorldPulseApp: App {
                             so.startAll(consents: cm.consents)
                         }
                         .onReceive(
-                            Timer.publish(every:30, on:.main, in:.common)
+                            // Presence/network/compute heartbeat. Was every 30 s
+                            // (360 filler readings/hour); 5 min is plenty.
+                            Timer.publish(every:300, on:.main, in:.common)
                                 .autoconnect()
                         ) { _ in
                             so.heartbeat()
@@ -46,10 +48,17 @@ struct WorldPulseApp: App {
         // applicationDidEnterBackground is not delivered under the SwiftUI
         // scene lifecycle, so backgrounding is handled here instead.
         .onChange(of: scenePhase) { phase in
-            guard phase == .background else { return }
-            appDelegate.scheduleAppRefresh()
-            appDelegate.scheduleBackgroundUpload()
-            Task { await so.forceFlush() }
+            switch phase {
+            case .background:
+                so.enterBackground()
+                appDelegate.scheduleAppRefresh()
+                appDelegate.scheduleBackgroundUpload()
+                Task { await so.forceFlush() }
+            case .active:
+                so.enterForeground()
+            default:
+                break
+            }
         }
     }
 }
