@@ -68,10 +68,12 @@ class BatteryPolicy: ObservableObject {
 
     var locationMode: LocationMode {
         switch currentLevel {
-        case .critical: return .significantOnly
-        case .low:      return .significantOnly
-        case .normal:   return .significantOnly  // always use significant — GPS too expensive
-        case .charging: return .significantOnly  // even when charging, GPS not worth it
+        // .continuous = coarse (1 km, Wi-Fi/cell) updates that keep the app
+        // running while locked so the barometer keeps sampling.
+        case .critical: return .significantOnly   // < 20%: protect battery, accept gaps
+        case .low:      return .continuous
+        case .normal:   return .continuous
+        case .charging: return .continuous
         }
     }
 
@@ -92,8 +94,8 @@ class BatteryPolicy: ObservableObject {
     }
 
     enum LocationMode {
-        case continuous       // GPS always on (not used)
-        case significantOnly  // cell tower — fires on 500m+ movement
+        case continuous       // coarse standard updates; app keeps running in background
+        case significantOnly  // cell tower — fires on 500m+ movement; app suspended between
     }
 
     init() {

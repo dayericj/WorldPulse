@@ -62,6 +62,12 @@ class SensorOrchestrator: NSObject, ObservableObject {
     private let eps: Double = 1.0
     private var lastUIUpdate: Date = .distantPast
     private var autoFlushTask: Task<Void, Never>?
+    /// Location mode currently applied (nil = not started / calibrating).
+    private var activeLocationMode: BatteryPolicy.LocationMode?
+    /// CLBackgroundActivitySession (iOS 17+), held while collecting in the
+    /// background. Typed as AnyObject because the deployment target is iOS 16.
+    private var backgroundActivitySession: AnyObject?
+    private var lastLocationHeartbeat: Date = .distantPast
     private let localTimestampFormatter: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime]
@@ -75,6 +81,12 @@ class SensorOrchestrator: NSObject, ObservableObject {
         self.consents = consents
         let policy = BatteryPolicy.shared
 
+        // Load cached altitude first: it decides whether location starts in
+        // calibration mode (precise, one-off) or collection mode.
+        // (Previously this ran after location setup, so a cached altitude
+        // never took effect and precise updates were never stopped.)
+        calibrateAltitude()
+
         if consents[.locationAggregated] == true
            && !activeSensors.contains("location") {
             lm.delegate = self
@@ -83,11 +95,12 @@ class SensorOrchestrator: NSObject, ObservableObject {
             lm.pausesLocationUpdatesAutomatically = false
             lm.requestWhenInUseAuthorization()
             if !altitudeCalibrated {
+                // One-off precise fix to calibrate altitude; the delegate
+                // switches to the battery-appropriate mode afterwards.
                 lm.distanceFilter = 1
                 lm.startUpdatingLocation()
             } else {
-                lm.distanceFilter = 500
-                lm.startMonitoringSignificantLocationChanges()
+                applyLocationMode(policy.locationMode)
             }
             activeSensors.insert("location")
         }
@@ -152,17 +165,16 @@ class SensorOrchestrator: NSObject, ObservableObject {
             self?.storedReadingCount = n
         }
 
-        // Calibrate altitude for pressure normalization
-        calibrateAltitude()
-
         // Start EnvironmentalMonitor so seismic/baro work on all tabs
         EnvironmentalMonitor.shared.startMonitoring(cell: currentCell)
         activeSensors.insert("barometric")
         activeSensors.insert("seismic")
         activeSensors.insert("audio")
 
-        // Start auto flush timer
+        // Start auto flush timer and battery-policy adaptation (the policy
+        // watcher existed before but was never started).
         startAutoFlush()
+        if policyTask == nil { startPolicyWatcher() }
     }
 
     func heartbeat() {
@@ -203,6 +215,9 @@ class SensorOrchestrator: NSObject, ObservableObject {
         audioEngine?.stop()
         audioEngine = nil
         lm.stopMonitoringSignificantLocationChanges()
+        lm.stopUpdatingLocation()
+        endBackgroundActivitySession()
+        activeLocationMode = nil
         activeSensors.removeAll()
     }
 
@@ -433,12 +448,18 @@ self.rec(SensorReading(
         let hz = policy.accelerometerHz
         if consents[.environmentalSensors] == true {
             if hz > 0 {
-                mp.updateRate(hz)
+                if activeSensors.contains("motion") {
+                    mp.updateRate(hz)
+                } else {
+                    startMotion(hz: hz)   // restart after a critical-battery stop
+                }
             } else {
                 mp.stop()
                 activeSensors.remove("motion")
             }
         }
+        // Background collection vs. significant-change only, by battery level
+        applyLocationMode(policy.locationMode)
         // Compute donation only when charging
         if consents[.computeDonation] == true {
             if policy.shouldRunCompute {
@@ -506,6 +527,55 @@ self.rec(SensorReading(
         }
 
         return (score * 100).rounded() / 100  // Round to 2dp
+    }
+
+    // MARK: - Background collection
+    //
+    // iOS suspends the app shortly after the screen locks, which stops the
+    // barometer (CMAltimeter has no history API, so missed pressure is lost).
+    // Keeping coarse standard location updates running — with the "location"
+    // background mode and allowsBackgroundLocationUpdates — keeps the app
+    // alive so pressure keeps being sampled. Coarse (1 km) accuracy uses
+    // Wi-Fi/cell positioning, not continuous GPS. When the battery is low the
+    // app falls back to significant-change monitoring (wakes only on ~500 m
+    // moves), accepting gaps to protect the battery.
+
+    private func applyLocationMode(_ mode: BatteryPolicy.LocationMode) {
+        guard consents[.locationAggregated] == true, altitudeCalibrated else { return }
+        guard mode != activeLocationMode else { return }
+        activeLocationMode = mode
+
+        switch mode {
+        case .continuous:
+            lm.stopMonitoringSignificantLocationChanges()
+            lm.desiredAccuracy = kCLLocationAccuracyKilometer
+            lm.distanceFilter = 250
+            lm.pausesLocationUpdatesAutomatically = false
+            lm.allowsBackgroundLocationUpdates = true
+            lm.showsBackgroundLocationIndicator = true
+            lm.startUpdatingLocation()
+            beginBackgroundActivitySession()
+        case .significantOnly:
+            lm.stopUpdatingLocation()
+            lm.startMonitoringSignificantLocationChanges()
+            endBackgroundActivitySession()
+        }
+    }
+
+    /// iOS 17+: keeps "When In Use" authorization effective while the app
+    /// runs in the background. Must be created while the app is in use.
+    private func beginBackgroundActivitySession() {
+        guard backgroundActivitySession == nil else { return }
+        if #available(iOS 17.0, *) {
+            backgroundActivitySession = CLBackgroundActivitySession()
+        }
+    }
+
+    private func endBackgroundActivitySession() {
+        if #available(iOS 17.0, *) {
+            (backgroundActivitySession as? CLBackgroundActivitySession)?.invalidate()
+        }
+        backgroundActivitySession = nil
     }
 
     // MARK: - Recording
@@ -636,18 +706,20 @@ extension SensorOrchestrator: CLLocationManagerDelegate {
             ContributionScoreManager.shared.recordReading(
                 type:.locationReading, gridCell:c)
             EnvironmentalMonitor.shared.updateCell(c)
-            // Location change woke the app — record a heartbeat
-            // This is the primary background execution mechanism
-            self.heartbeat()
+            // Location update (possibly in background) — record a heartbeat,
+            // at most once a minute so frequent fixes don't flood readings.
+            if Date().timeIntervalSince(self.lastLocationHeartbeat) >= 60 {
+                self.lastLocationHeartbeat = Date()
+                self.heartbeat()
+            }
             // Calibrate altitude from GPS — most accurate source
             if !self.altitudeCalibrated && vertAccuracy > 0 {
                 self.deviceAltitudeM = gpsAltitude
                 self.altitudeCalibrated = true
                 UserDefaults.standard.set(gpsAltitude, forKey: "wp_altitude_m")
                 UserDefaults.standard.set(Date(), forKey: "wp_altitude_date")
-                                // Switch from precise to significant location updates
-                self.lm.stopUpdatingLocation()
-                self.lm.startMonitoringSignificantLocationChanges()
+                // Calibration done: switch to the battery-appropriate mode.
+                self.applyLocationMode(BatteryPolicy.shared.locationMode)
             }
         }
     }
