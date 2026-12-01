@@ -62,6 +62,7 @@ class SensorOrchestrator: NSObject, ObservableObject {
     private let eps: Double = 1.0
     private var lastUIUpdate: Date = .distantPast
     private var autoFlushTask: Task<Void, Never>?
+    private var computeTask: Task<Void, Never>?
     /// Location mode currently applied (nil = not started / calibrating).
     private var activeLocationMode: BatteryPolicy.LocationMode?
     /// CLBackgroundActivitySession (iOS 17+), held while collecting in the
@@ -485,7 +486,10 @@ self.rec(SensorReading(
         // Reports real device capability metrics:
         // value = composite compute availability score 0.0-1.0
         // Based on: battery level, thermal state, charging status
-        Task { [weak self] in
+        // Started once (startAll runs repeatedly and used to start a new loop
+        // each time — overnight charging produced ~2 readings/minute).
+        guard computeTask == nil else { return }
+        computeTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self = self else { break }
                 let policy = BatteryPolicy.shared
@@ -499,7 +503,7 @@ self.rec(SensorReading(
                         value: val,
                         confidence: 0.9))
                 }
-                try? await Task.sleep(nanoseconds: 60_000_000_000)
+                try? await Task.sleep(nanoseconds: 300_000_000_000)   // every 5 min
             }
         }
     }

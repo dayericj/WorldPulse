@@ -382,7 +382,7 @@ struct PrivacyView: View {
                     String(format:"%.3f", conf),
                     "\(lat)", "\(lon)",
                     String(format:"%.1f", gridRes),
-                    token, appVer, iosVer,
+                    csvField(token), csvField(appVer), csvField(iosVer),
                     String(format:"%.2f", battery),
                     charging ? "true" : "false",
                     String(format:"%.0f", locAcc),
@@ -394,7 +394,7 @@ struct PrivacyView: View {
                     stationP > 0 ? String(format:"%.4f", stationP) : "",
                     seaLevelP > 0 ? String(format:"%.4f", seaLevelP) : "",
                     String(format:"%.2f", altM),
-                    model, motion
+                    csvField(model), csvField(motion)
                 ].joined(separator:",") + "\n"
                 rowCount += 1
             }
@@ -416,6 +416,13 @@ struct PrivacyView: View {
             exportStatus = "Write error: \(error.localizedDescription)"
         }
     }
+}
+
+/// RFC 4180 quoting for CSV fields that may contain commas or quotes
+/// (hardware IDs like "iPhone16,2" contain a comma).
+func csvField(_ s: String) -> String {
+    guard s.contains(",") || s.contains("\"") || s.contains("\n") else { return s }
+    return "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\""
 }
 
 // MARK: - ShareSheet

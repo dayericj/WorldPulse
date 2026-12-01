@@ -433,6 +433,12 @@ extension UploadService {
         let df = ISO8601DateFormatter()
         df.formatOptions = [.withInternetDateTime]
 
+        // RFC 4180 quoting: hardware IDs like "iPhone16,2" contain commas.
+        func q(_ s: String) -> String {
+            guard s.contains(",") || s.contains("\"") || s.contains("\n") else { return s }
+            return "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }
+
         let rows: [String] = readings.map { r in
             [
                 df.string(from: r.timestamp),
@@ -456,11 +462,11 @@ extension UploadService {
                 r.anonymizationVersion,
                 r.eventTriggered ? "true" : "false",
                 r.eventType,
-                r.appVersion,
-                r.iosVersion,
-                r.deviceModel,
-                r.motionState,
-                r.deviceIdToken
+                q(r.appVersion),
+                q(r.iosVersion),
+                q(r.deviceModel),
+                q(r.motionState),
+                q(r.deviceIdToken)
             ].joined(separator: ",")
         }
 
