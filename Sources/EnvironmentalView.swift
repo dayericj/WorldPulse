@@ -4,6 +4,7 @@ import Combine
 struct EnvironmentalView: View {
     @EnvironmentObject private var mon: EnvironmentalMonitor
     @EnvironmentObject var so: SensorOrchestrator
+    @Environment(\.scenePhase) private var scenePhase
 
     var tc: Color {
         mon.pressureTrend == "Falling" ? .orange :
@@ -139,8 +140,12 @@ struct EnvironmentalView: View {
             .onAppear {
                 mon.objectWillChange.send()
             }
-            .onReceive(Timer.publish(every:1, on:.main, in:.common)
+            // Was a 1-second forced redraw that also ran while the app was
+            // alive in the background. Values are @Published, so this is only
+            // a gentle refresh for relative times — and only when visible.
+            .onReceive(Timer.publish(every:5, on:.main, in:.common)
                 .autoconnect()) { _ in
+                guard scenePhase == .active else { return }
                 mon.objectWillChange.send()
             }
             .navigationBarTitleDisplayMode(.large)

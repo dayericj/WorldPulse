@@ -26,6 +26,7 @@ class EnvironmentalMonitor: ObservableObject {
     private var audioSamplingTask: Task<Void, Never>?
     private var ph: [Double] = []
     private var lastBaroInjectTime: Date = .distantPast
+    private var lastBaroProcessTime: Date = .distantPast
     private var cell: GridCell?
     private let eps = 0.1
     private var isInVehicle = false
@@ -107,6 +108,13 @@ class EnvironmentalMonitor: ObservableObject {
         guard CMAltimeter.isRelativeAltitudeAvailable() else { return }
         alt.startRelativeAltitudeUpdates(to: .main) { [weak self] d, _ in
             guard let d = d else { return }
+            // Process at most every 10 s. CMAltimeter delivers roughly once a
+            // second; handling every sample kept the CPU busy for no gain.
+            // (This also makes the 30-sample trend window ~5 min instead of
+            // ~30 s, which is closer to a meteorological pressure tendency.)
+            let now = Date()
+            guard let self, now.timeIntervalSince(self.lastBaroProcessTime) >= 10 else { return }
+            self.lastBaroProcessTime = now
             let stationH = d.pressure.doubleValue * 10.0  // raw station pressure
             // Normalize to sea level: +1 hPa per 8m altitude
             let altOffset = SensorOrchestrator.shared.deviceAltitudeM / 8.0

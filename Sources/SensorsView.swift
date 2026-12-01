@@ -75,11 +75,6 @@ struct SensorsView: View {
                 .autoconnect()) { _ in
                 // Force view refresh every 30s
                 so.objectWillChange.send()
-            }
-            .onReceive(Timer.publish(every:30, on:.main, in:.common)
-                .autoconnect()) { _ in
-                // Force view refresh every 30s
-                so.objectWillChange.send()
             }}
     }
     func sensorDisplayName(_ type: String) -> String {

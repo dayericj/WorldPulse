@@ -38,10 +38,6 @@ struct ScoreView: View {
                 .autoconnect()) { _ in
                 ContributionScoreManager.shared.objectWillChange.send()
             }
-            .onReceive(Timer.publish(every:30, on:.main, in:.common)
-                .autoconnect()) { _ in
-                ContributionScoreManager.shared.objectWillChange.send()
-            }
             .navigationBarTitleDisplayMode(.large)
         }
     }

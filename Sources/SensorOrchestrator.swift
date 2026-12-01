@@ -177,9 +177,15 @@ class SensorOrchestrator: NSObject, ObservableObject {
         if policyTask == nil { startPolicyWatcher() }
     }
 
+    /// Records network/compute/location status. Called by the 5-minute app
+    /// timer, location updates and background refresh; rate-limited so
+    /// those sources together produce at most one heartbeat per ~5 minutes.
     func heartbeat() {
         // No real location yet → nothing to attribute readings to.
         guard let c = currentCell else { return }
+        let now = Date()
+        guard now.timeIntervalSince(lastLocationHeartbeat) >= 290 else { return }
+        lastLocationHeartbeat = now
         // Use last known network value from handleNet
         // NWPathMonitor.currentPath is unreliable outside the update handler
         let netVal = lastNetworkValue
@@ -387,8 +393,11 @@ self.rec(SensorReading(
     private func handleNet(_ p: NWPath) {
         guard activeSensors.contains("network") else { return }
         let val = Self.networkQuality(p)
+        let changed = val != lastNetworkValue
         lastNetworkValue = val  // cache for heartbeat
-        guard let c = currentCell else { return }
+        // Record only real changes (Wi-Fi ↔ cellular etc.), not every
+        // path callback with the same quality.
+        guard changed, let c = currentCell else { return }
         rec(SensorReading(id:.init(), timestamp:.init(),
             sensorType:"network", gridCell:c, value:val, confidence:0.95))
         ContributionScoreManager.shared.recordReading(type:.networkReading, gridCell:c)
@@ -549,7 +558,7 @@ self.rec(SensorReading(
         case .continuous:
             lm.stopMonitoringSignificantLocationChanges()
             lm.desiredAccuracy = kCLLocationAccuracyKilometer
-            lm.distanceFilter = 250
+            lm.distanceFilter = 1000   // fewer wake-ups; grid cells are 5 km
             lm.pausesLocationUpdatesAutomatically = false
             lm.allowsBackgroundLocationUpdates = true
             lm.showsBackgroundLocationIndicator = true
@@ -717,7 +726,8 @@ extension SensorOrchestrator: CLLocationManagerDelegate {
             guard let self else { return }
             let c = GridCell(coord)
             let isFirstFix = self.currentCell == nil
-            self.currentCell = c
+            let cellChanged = self.currentCell != c
+            if cellChanged { self.currentCell = c }
             // HealthKit sampling waits for a real location (see startAll).
             if isFirstFix,
                self.consents[.healthSignals] == true,
@@ -726,19 +736,20 @@ extension SensorOrchestrator: CLLocationManagerDelegate {
                 HealthKitSensor.shared.startSampling(gridCell: c)
             }
             self.lastLocation = l
-            self.rec(SensorReading(
-                id:.init(), timestamp:.init(),
-                sensorType:"location", gridCell:c,
-                value:1.0, confidence:0.9))  // presence signal
-            ContributionScoreManager.shared.recordReading(
-                type:.locationReading, gridCell:c)
-            EnvironmentalMonitor.shared.updateCell(c)
-            // Location update (possibly in background) — record a heartbeat,
-            // at most once a minute so frequent fixes don't flood readings.
-            if Date().timeIntervalSince(self.lastLocationHeartbeat) >= 60 {
-                self.lastLocationHeartbeat = Date()
-                self.heartbeat()
+            // Presence reading only when the 5 km grid cell actually changes.
+            // (Was recorded on every location update — a stationary phone
+            // still gets frequent small Wi-Fi/cell position jumps.)
+            if cellChanged {
+                self.rec(SensorReading(
+                    id:.init(), timestamp:.init(),
+                    sensorType:"location", gridCell:c,
+                    value:1.0, confidence:0.9))  // presence signal
+                ContributionScoreManager.shared.recordReading(
+                    type:.locationReading, gridCell:c)
+                EnvironmentalMonitor.shared.updateCell(c)
             }
+            // heartbeat() is rate-limited internally (every 5 min at most).
+            self.heartbeat()
             // Calibrate altitude from GPS — most accurate source
             if !self.altitudeCalibrated && vertAccuracy > 0 {
                 self.deviceAltitudeM = gpsAltitude
