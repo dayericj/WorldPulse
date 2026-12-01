@@ -26,7 +26,9 @@ enum DemoMode {
     /// Simulated content must ALWAYS be visibly labeled — this flag
     /// controls availability, never disclosure.
     static var isEnabled: Bool {
-        #if DEBUG || WORLDPULSE_DEMO
+        // Debug builds no longer enable demo content: the banner/badge were
+        // never wired into the views, so demo alerts appeared unlabeled.
+        #if WORLDPULSE_DEMO
         return true
         #else
         return false

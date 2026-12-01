@@ -1,33 +1,24 @@
 import SwiftUI
 
+// Pilot app: three tabs. The previous tabs (Planet, My Data, Global Events,
+// Cities) are no longer shown; their code is kept until it moves to a branch.
 struct MainTabView: View {
     @EnvironmentObject var cm: ConsentManager
     @EnvironmentObject var so: SensorOrchestrator
-    @EnvironmentObject var ae: AlertEngine
-    @StateObject private var feed = NamedEventFeedManager.shared
 
     var body: some View {
         TabView {
-            NetworkTabView()
-                .tabItem { Label("Planet", systemImage:"globe.americas.fill") }
-                .badge(ae.alerts.filter {
-                    $0.severity == "high" || $0.severity == "critical"
-                }.count)
+            NowView()
+                .tabItem { Label("Now", systemImage: "dot.radiowaves.left.and.right") }
 
-            MyDataTabView()
-                .tabItem { Label("My Data", systemImage:"waveform.path.ecg") }
-
-            GlobalEventsTabView()
-                .tabItem { Label("Global Events", systemImage:"antenna.radiowaves.left.and.right") }
-                .badge(feed.unreadCount)
-
-            CommunityScoreView()
-                .tabItem { Label("Cities", systemImage:"building.2.fill") }
+            PressureView()
+                .tabItem { Label("Pressure", systemImage: "barometer") }
 
             PrivacyView()
-                .tabItem { Label("Privacy", systemImage:"lock.shield.fill") }
+                .tabItem { Label("Privacy", systemImage: "lock.shield.fill") }
         }
         .tint(.cyan)
+        .preferredColorScheme(.dark)
         .onAppear { so.startAll(consents: cm.consents) }
     }
 }

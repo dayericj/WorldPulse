@@ -153,6 +153,14 @@ actor ReadingStore {
         return (readings, slice.count)
     }
 
+    /// Readings of one type since `since`, from the last two daily archive
+    /// files (24 h spans at most two UTC days).
+    func readings(sensorType: String, since: Date) -> [SensorReading] {
+        archiveFiles().suffix(2)
+            .flatMap { decodeLines(of: $0) }
+            .filter { $0.sensorType == sensorType && $0.timestamp >= since }
+    }
+
     func outboxCount() -> Int {
         if let c = cachedOutboxCount { return c }
         let c = lineCount(of: outboxURL)

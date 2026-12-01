@@ -117,8 +117,13 @@ enum PressureTendency {
 // MARK: - Engine: buffers samples and emits observations hourly
 
 @MainActor
-final class PressureTendencyEngine {
+final class PressureTendencyEngine: ObservableObject {
     static let shared = PressureTendencyEngine()
+
+    @Published private(set) var latest1h: TendencyObservation?
+    @Published private(set) var latest3h: TendencyObservation?
+    @Published private(set) var todayCount = 0
+    private var countDay = Date()
 
     private var buffer: [PressureSample] = []
     private var lastEvaluatedHour: Date?
@@ -150,6 +155,12 @@ final class PressureTendencyEngine {
 
     private func record(_ obs: TendencyObservation) {
         guard let cell = SensorOrchestrator.shared.currentCell else { return }
+        if !calendar.isDate(countDay, inSameDayAs: obs.end) {
+            countDay = obs.end
+            todayCount = 0
+        }
+        todayCount += 1
+        if obs.windowHours == 1 { latest1h = obs } else if obs.windowHours == 3 { latest3h = obs }
         // Confidence heuristic for display/ranking only; the scientific fields
         // are deltaHPa and uncertaintyHPa.
         let base = max(0.1, min(0.95, 1 - obs.uncertaintyHPa / 0.5))

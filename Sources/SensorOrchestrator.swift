@@ -76,6 +76,11 @@ class SensorOrchestrator: NSObject, ObservableObject {
         return f
     }()
 
+    /// Consented AND offered in the pilot.
+    func allowed(_ c: ConsentCategory) -> Bool {
+        consents[c] == true && c.isOfferedInPilot
+    }
+
     // MARK: - Start / Stop
 
     func startAll(consents: [ConsentCategory: Bool]) {
@@ -88,7 +93,7 @@ class SensorOrchestrator: NSObject, ObservableObject {
         // never took effect and precise updates were never stopped.)
         calibrateAltitude()
 
-        if consents[.locationAggregated] == true
+        if allowed(.locationAggregated)
            && !activeSensors.contains("location") {
             lm.delegate = self
             lm.desiredAccuracy = kCLLocationAccuracyHundredMeters
@@ -106,11 +111,11 @@ class SensorOrchestrator: NSObject, ObservableObject {
             activeSensors.insert("location")
         }
 
-        if consents[.environmentalSensors] == true {
+        if allowed(.environmentalSensors) {
             startMotion(hz: policy.accelerometerHz)
         }
 
-        if consents[.audioAnomaly] == true {
+        if allowed(.audioAnomaly) {
             activeSensors.insert("audio")
             #if targetEnvironment(simulator)
             startAudioSampling()
@@ -119,7 +124,7 @@ class SensorOrchestrator: NSObject, ObservableObject {
             // and AVAudioSession configuration — deferred to next build
         }
 
-        if consents[.networkMesh] == true {
+        if allowed(.networkMesh) {
             activeSensors.insert("network")
             let netQueue = DispatchQueue(label: "worldpulse.network")
             nm.pathUpdateHandler = { [weak self] path in
@@ -138,7 +143,7 @@ class SensorOrchestrator: NSObject, ObservableObject {
             }
         }
 
-        if consents[.computeDonation] == true {
+        if allowed(.computeDonation) {
             // Always show compute as active when consented.
             // Actual compute work only runs when charging (checked in adaptToPolicy).
             activeSensors.insert("compute")
@@ -147,7 +152,7 @@ class SensorOrchestrator: NSObject, ObservableObject {
             }
         }
 
-        if consents[.healthSignals] == true {
+        if allowed(.healthSignals) {
             activeSensors.insert("health")
             Task { @MainActor in
                 let granted = await HealthKitSensor.shared.requestAuthorization()
@@ -166,11 +171,11 @@ class SensorOrchestrator: NSObject, ObservableObject {
             self?.storedReadingCount = n
         }
 
-        // Start EnvironmentalMonitor so seismic/baro work on all tabs
+        // Start EnvironmentalMonitor (barometer). Microphone only if allowed —
+        // in the pilot it isn't, so the permission prompt never appears.
+        EnvironmentalMonitor.shared.audioAllowed = allowed(.audioAnomaly)
         EnvironmentalMonitor.shared.startMonitoring(cell: currentCell)
         activeSensors.insert("barometric")
-        activeSensors.insert("seismic")
-        activeSensors.insert("audio")
 
         // Start auto flush timer and battery-policy adaptation (the policy
         // watcher existed before but was never started).
@@ -257,7 +262,7 @@ self.rec(SensorReading(
                     ContributionScoreManager.shared.recordReading(
                         type:.seismicAnomaly, gridCell:c)
                 }
-                if normalizedMag > 0.3 {
+                if normalizedMag > 0.3 && Self.motionAlertsEnabled {
                     AlertEngine.shared.receiveLocalAnomaly(
                         title: "Strong Motion Detected — Your Location",
                         detail: "Accelerometer detected \(String(format:"%.2f", normalizedMag * 4.0 + 1.0))g motion.",
@@ -456,7 +461,7 @@ self.rec(SensorReading(
 
     private func adaptToPolicy(_ policy: BatteryPolicy) {
         let hz = policy.accelerometerHz
-        if consents[.environmentalSensors] == true {
+        if allowed(.environmentalSensors) {
             if hz > 0 {
                 if activeSensors.contains("motion") {
                     mp.updateRate(hz)
@@ -471,7 +476,7 @@ self.rec(SensorReading(
         // Background collection vs. significant-change only, by battery level
         applyLocationMode(policy.locationMode)
         // Compute donation only when charging
-        if consents[.computeDonation] == true {
+        if allowed(.computeDonation) {
             if policy.shouldRunCompute {
                 activeSensors.insert("compute")
             } else {
@@ -554,7 +559,7 @@ self.rec(SensorReading(
     // moves), accepting gaps to protect the battery.
 
     private func applyLocationMode(_ mode: BatteryPolicy.LocationMode) {
-        guard consents[.locationAggregated] == true, altitudeCalibrated else { return }
+        guard allowed(.locationAggregated), altitudeCalibrated else { return }
         guard mode != activeLocationMode else { return }
         activeLocationMode = mode
 
@@ -612,7 +617,7 @@ self.rec(SensorReading(
         guard isInBackground else { return }
         isInBackground = false
         let hz = BatteryPolicy.shared.accelerometerHz
-        if consents[.environmentalSensors] == true, hz > 0 {
+        if allowed(.environmentalSensors), hz > 0 {
             startMotion(hz: hz)
         }
         EnvironmentalMonitor.shared.resumeAudio()
@@ -673,6 +678,9 @@ self.rec(SensorReading(
         buf.append(r)
         if buf.count >= 5 { flushBuffer() }
     }
+
+    /// "Strong motion" alerts are seismic-style alerts; off in the pilot.
+    static let motionAlertsEnabled = false
 
     /// Hardware identifier such as "iPhone15,3" (needed to report data quality
     /// by phone model). Simulator reports its host machine identifier.
@@ -754,7 +762,7 @@ extension SensorOrchestrator: CLLocationManagerDelegate {
             if cellChanged { self.currentCell = c }
             // HealthKit sampling waits for a real location (see startAll).
             if isFirstFix,
-               self.consents[.healthSignals] == true,
+               self.allowed(.healthSignals),
                HealthKitSensor.shared.isAuthorized,
                HealthKitSensor.shared.lastSignalDate == nil {
                 HealthKitSensor.shared.startSampling(gridCell: c)

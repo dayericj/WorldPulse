@@ -18,6 +18,11 @@ class EnvironmentalMonitor: ObservableObject {
     /// False when microphone access is denied/unavailable. In that case no
     /// acoustic readings are recorded and acousticLevel stays 0.
     @Published var audioAvailable = true
+    /// Set by SensorOrchestrator before startMonitoring(); when false the
+    /// microphone is never used or requested.
+    var audioAllowed = false
+    /// When the phone last became stationary (nil while moving/unknown).
+    @Published private(set) var stillSince: Date?
 
     private let alt = CMAltimeter()
     private let mm = CMMotionManager()
@@ -52,6 +57,10 @@ class EnvironmentalMonitor: ObservableObject {
         startActivityMonitoring()
         startBaro()
         startSeis()
+        guard audioAllowed else {
+            markAudioUnavailable()
+            return
+        }
         #if targetEnvironment(simulator)
         startAcou()
         #else
@@ -104,6 +113,11 @@ class EnvironmentalMonitor: ObservableObject {
                 self?.isInVehicle  = activity.automotive
                 self?.isStationary = activity.stationary
                 self?.motionState  = state
+                if activity.stationary {
+                    if self?.stillSince == nil { self?.stillSince = Date() }
+                } else {
+                    self?.stillSince = nil
+                }
             }
         }
     }

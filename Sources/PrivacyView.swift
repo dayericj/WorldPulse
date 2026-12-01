@@ -22,16 +22,16 @@ struct PrivacyView: View {
                     // About WorldPulse
                     Section {
                         VStack(alignment:.leading, spacing:12) {
-                            Text("What is WorldPulse Unified?")
+                            Text("What is WorldPulse?")
                                 .font(.title3.bold()).foregroundColor(.white)
-                            Text("WorldPulse Unified turns your iPhone into a node in the world's most precise environmental sensor network. While you go about your day, your phone quietly monitors barometric pressure, seismic activity, network quality, health signals, and air quality — anonymously and privately.")
+                            Text("WorldPulse is a weather research pilot. Your iPhone's barometer measures air pressure in the background, and pressure changes from many phones can show weather moving between official weather stations.")
                                 .font(.subheadline)
                                 .foregroundColor(.white.opacity(0.75))
                                 .lineSpacing(5)
                             Divider().background(Color.white.opacity(0.1))
                             Text("WHAT IT MEASURES")
                                 .font(.caption.bold()).foregroundColor(.white.opacity(0.5))
-                            Text("Air pressure for weather research · Network quality · Optional sound level and health signals. Early research pilot — accuracy is being validated against NOAA weather stations.")
+                            Text("Air pressure and phone motion · Network quality · Approximate location (5 km grid). Accuracy is being checked against NOAA weather stations.")
                                 .font(.subheadline)
                                 .foregroundColor(.white.opacity(0.7))
                                 .lineSpacing(5)
@@ -42,9 +42,9 @@ struct PrivacyView: View {
                     Section {
                         HStack(spacing:14) {
                             VStack(alignment:.leading, spacing:4) {
-                                Text("Zero PII Architecture")
+                                Text("Your data stays on your phone")
                                     .font(.headline).foregroundColor(.white)
-                                Text("No personal data leaves your device. Only anonymized grid-cell aggregates transmitted.")
+                                Text("During the pilot nothing is uploaded. Readings are saved on this phone, tagged with a 5 km grid cell and an ID that changes daily. You can export or delete them below.")
                                     .font(.caption).foregroundColor(.white.opacity(0.6))
                             }
                         }.padding(4)
@@ -53,7 +53,7 @@ struct PrivacyView: View {
 
                     // Sensor Permissions
                     Section("Sensor Permissions") {
-                        ForEach(ConsentCategory.allCases, id:\.self) { cat in
+                        ForEach(ConsentCategory.pilotCases, id:\.self) { cat in
                             HStack {
                                 Toggle("", isOn: Binding(
                                     get: { cm.isConsented(cat) },
@@ -67,7 +67,7 @@ struct PrivacyView: View {
                                     Text(cat.detail)
                                         .font(.caption)
                                         .foregroundColor(.white.opacity(0.5))
-                                        .lineLimit(1)
+                                        .fixedSize(horizontal: false, vertical: true)
                                 }
                             }
                         }
@@ -126,7 +126,7 @@ struct PrivacyView: View {
                                 VStack(alignment:.leading, spacing:2) {
                                     Text("Export Summary (CSV)")
                                         .foregroundColor(.blue)
-                                    Text("Daily aggregates — for investors")
+                                    Text("Key fields only")
                                         .font(.caption2)
                                         .foregroundColor(.white.opacity(0.4))
                                 }

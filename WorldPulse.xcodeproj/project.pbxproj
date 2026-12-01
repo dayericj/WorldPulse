@@ -12,6 +12,7 @@
 		070C688C2FB56214006838B2 /* MyDataTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 070C68882FB56214006838B2 /* MyDataTabView.swift */; };
 		07479C8F2FFD918F005ABFA4 /* DemoMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07479C8E2FFD918F005ABFA4 /* DemoMode.swift */; };
 		0A11CE5E2FFD918F005ABFA4 /* PressureTendency.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A11CE5D2FFD918F005ABFA4 /* PressureTendency.swift */; };
+		0A11CE602FFD918F005ABFA4 /* PilotViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A11CE5F2FFD918F005ABFA4 /* PilotViews.swift */; };
 		07B37B272F9E9C030055CF71 /* BatteryPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07B37B262F9E9C030055CF71 /* BatteryPolicy.swift */; };
 		07E3D1B92FA172A000587540 /* HealthView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07E3D1B82FA172A000587540 /* HealthView.swift */; };
 		07E3D1BA2FA172A000587540 /* HealthKitSensor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07E3D1B72FA172A000587540 /* HealthKitSensor.swift */; };
@@ -45,6 +46,7 @@
 		070C68892FB56214006838B2 /* NetworkTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkTabView.swift; sourceTree = "<group>"; };
 		07479C8E2FFD918F005ABFA4 /* DemoMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoMode.swift; sourceTree = "<group>"; };
 		0A11CE5D2FFD918F005ABFA4 /* PressureTendency.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PressureTendency.swift; sourceTree = "<group>"; };
+		0A11CE5F2FFD918F005ABFA4 /* PilotViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PilotViews.swift; sourceTree = "<group>"; };
 		07B37B262F9E9C030055CF71 /* BatteryPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatteryPolicy.swift; sourceTree = "<group>"; };
 		07E3D1B62FA1716200587540 /* WorldPulse.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; name = WorldPulse.entitlements; path = Sources/WorldPulse.entitlements; sourceTree = "<group>"; };
 		07E3D1B72FA172A000587540 /* HealthKitSensor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthKitSensor.swift; sourceTree = "<group>"; };
@@ -100,6 +102,7 @@
 			children = (
 				07479C8E2FFD918F005ABFA4 /* DemoMode.swift */,
 				0A11CE5D2FFD918F005ABFA4 /* PressureTendency.swift */,
+				0A11CE5F2FFD918F005ABFA4 /* PilotViews.swift */,
 				070C68872FB56214006838B2 /* GlobalEventsTabView.swift */,
 				070C68882FB56214006838B2 /* MyDataTabView.swift */,
 				070C68892FB56214006838B2 /* NetworkTabView.swift */,
@@ -218,6 +221,7 @@
 				328A24571414C98CBA13B676 /* ContributionScore.swift in Sources */,
 				07479C8F2FFD918F005ABFA4 /* DemoMode.swift in Sources */,
 				0A11CE5E2FFD918F005ABFA4 /* PressureTendency.swift in Sources */,
+				0A11CE602FFD918F005ABFA4 /* PilotViews.swift in Sources */,
 				C084C6CCB18B970218DA2F22 /* DashboardView.swift in Sources */,
 				07E3D1BC2FA1769500587540 /* SimulatorSensorFeed.swift in Sources */,
 				F5377E68F6D6AC6D58BB877F /* EnvironmentalMonitor.swift in Sources */,
@@ -277,7 +281,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Sources/WorldPulse.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				DEVELOPMENT_TEAM = J96D29KFT5;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Sources/Info.plist;
@@ -320,7 +324,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Sources/WorldPulse.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				DEVELOPMENT_TEAM = J96D29KFT5;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Sources/Info.plist;

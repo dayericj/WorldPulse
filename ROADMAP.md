@@ -18,12 +18,14 @@ Check items off as they're done, with the build number or branch.
 - [x] Pressure/altitude fields actually saved (CodingKeys bug); phone model + motion state on every reading; daily-rotating device ID (build 5, `experiment-data`)
 - [x] CSV quoting fix; compute loop fix; `tools/compare_asos.py` (build 6, `analysis-tools`)
 - [x] On-device pressure-change observations with uncertainty; `tools/tendency_reference.py` with parity check (build 7, `pressure-tendency`)
+- [x] Pilot UI: 3 tabs (Now, Pressure, Privacy); sound, health, device-availability, seismic alerts and demo content switched off and hidden (build 8, `pilot-ui`)
 - [x] First result: 1 phone, 1 night vs. KSQL: 1 h change RMSE 0.24 hPa, 3 h 0.23 hPa, bias ≈ 0; stationary noise 0.027 hPa vs. ~0.18 moving
 
 ## A. Before submitting (app and data)
 
 - [ ] ★ Replace hardcoded confidence 0.88 on raw pressure readings with a real per-reading quality value (or drop it)
-- [ ] ★ Move HealthKit, wellness, seismic, Cities ranking and compute readings out of the main build (keep on a branch)
+- [ ] ★ Permanently move HealthKit, wellness, seismic, Cities, Global Events, Dashboard and compute code out of the main build (now only hidden/disabled; keep on a branch); remove HealthKit entitlement and usage strings
+- [ ] Wire SimulatedDataBanner/DemoBadge into any screen that shows demo content (demo builds only)
 - [ ] ★ Record device thermal state with each reading to test thermal drift (charging vs. not, warm vs. cool)
 - [ ] ★ Audit old pilot CSVs for invented sample rows (grid cell 829,-2709); redo the r = 0.97 claim on clean data as error in hPa
 - [ ] ★ Rebuild the 3 h pressure buffer after an app relaunch (it currently starts empty)

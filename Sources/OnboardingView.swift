@@ -92,9 +92,6 @@ struct HowItWorksPage: View {
                 EventTypeRow(icon:"checkmark.seal", color:.green,
                     title:"Research Pilot",
                     detail:"WorldPulse is in an early research pilot. Readings are compared against official NOAA weather stations to measure accuracy.")
-                EventTypeRow(icon:"heart.text.square.fill", color:.red,
-                    title:"Health Signals (optional, experimental)",
-                    detail:"If you opt in, a deviation score is computed on your phone from Apple Health data. It is not used for weather research.")
             }.padding(.horizontal,24)
             Spacer(minLength:20)
         }}
@@ -138,10 +135,10 @@ struct ConsentPage: View {
                     .multilineTextAlignment(.center)
             }.padding(.top,20)
             HStack(spacing:12){
-                Button("All On"){ConsentCategory.allCases.forEach{sel[$0]=true}}.buttonStyle(PillBtn(color:.cyan))
+                Button("All On"){ConsentCategory.pilotCases.forEach{sel[$0]=true}}.buttonStyle(PillBtn(color:.cyan))
                 Button("All Off"){ConsentCategory.allCases.forEach{sel[$0]=false}}.buttonStyle(PillBtn(color:.gray))
             }
-            ForEach(ConsentCategory.allCases,id:\.self){cat in
+            ForEach(ConsentCategory.pilotCases,id:\.self){cat in
                 let on = sel[cat]==true
                 HStack(spacing:14){
                     Toggle("",isOn:Binding(get:{sel[cat]==true},set:{sel[cat]=$0}))

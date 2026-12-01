@@ -160,6 +160,18 @@ enum ConsentCategory: String, CaseIterable, Codable {
     var isRequiredToContribute: Bool {
         self == .locationAggregated || self == .environmentalSensors
     }
+
+    /// Categories offered in the pressure pilot. Others (sound, health,
+    /// device availability) are switched off and hidden, even if a user
+    /// consented in an earlier build. Code stays until moved to a branch.
+    var isOfferedInPilot: Bool {
+        switch self {
+        case .locationAggregated, .environmentalSensors, .networkMesh: return true
+        case .audioAnomaly, .healthSignals, .computeDonation: return false
+        }
+    }
+
+    static var pilotCases: [ConsentCategory] { allCases.filter(\.isOfferedInPilot) }
 }
 
 enum EnvEventType: String, Codable {
