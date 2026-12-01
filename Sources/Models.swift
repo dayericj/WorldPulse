@@ -39,6 +39,11 @@ struct SensorReading: Identifiable, Codable {
     var utcOffset: String = ""          // e.g. "-07:00" for PDT
     var deviceModel: String = ""        // hardware identifier, e.g. "iPhone15,3"
     var motionState: String = "unknown" // CMMotionActivity at record time, e.g. "stationary/high"
+    // pressure_tendency readings only (value = pressure change in hPa)
+    var tendencyWindowHours: Int = 0
+    var tendencyUncertaintyHPa: Double = 0.0
+    var tendencySampleCount: Int = 0
+    var tendencyStepCount: Int = 0
 
     // Explicit CodingKeys ensures ALL fields are encoded/decoded.
     // NOTE: the four pressure/altitude fields were missing from this list until
@@ -52,6 +57,7 @@ struct SensorReading: Identifiable, Codable {
         case localTimestamp, utcOffset
         case altitudeM, altitudeOffsetHPa, stationPressureHPa, seaLevelPressureHPa
         case deviceModel, motionState
+        case tendencyWindowHours, tendencyUncertaintyHPa, tendencySampleCount, tendencyStepCount
     }
 }
 
@@ -87,6 +93,10 @@ extension SensorReading {
         utcOffset            = try c.decodeIfPresent(String.self, forKey: .utcOffset) ?? ""
         deviceModel          = try c.decodeIfPresent(String.self, forKey: .deviceModel) ?? ""
         motionState          = try c.decodeIfPresent(String.self, forKey: .motionState) ?? "unknown"
+        tendencyWindowHours    = try c.decodeIfPresent(Int.self, forKey: .tendencyWindowHours) ?? 0
+        tendencyUncertaintyHPa = try c.decodeIfPresent(Double.self, forKey: .tendencyUncertaintyHPa) ?? 0.0
+        tendencySampleCount    = try c.decodeIfPresent(Int.self, forKey: .tendencySampleCount) ?? 0
+        tendencyStepCount      = try c.decodeIfPresent(Int.self, forKey: .tendencyStepCount) ?? 0
     }
 }
 

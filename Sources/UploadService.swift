@@ -427,7 +427,9 @@ extension UploadService {
             "privacy_epsilon", "anonymization_version",
             "event_triggered", "event_type",
             "app_version", "ios_version",
-            "device_model", "motion_state", "device_id_token"
+            "device_model", "motion_state", "device_id_token",
+            "tendency_window_h", "tendency_uncertainty_hpa",
+            "tendency_samples", "tendency_steps"
         ].joined(separator: ",")
 
         let df = ISO8601DateFormatter()
@@ -466,7 +468,11 @@ extension UploadService {
                 q(r.iosVersion),
                 q(r.deviceModel),
                 q(r.motionState),
-                q(r.deviceIdToken)
+                q(r.deviceIdToken),
+                "\(r.tendencyWindowHours)",
+                String(format: "%.4f", r.tendencyUncertaintyHPa),
+                "\(r.tendencySampleCount)",
+                "\(r.tendencyStepCount)"
             ].joined(separator: ",")
         }
 

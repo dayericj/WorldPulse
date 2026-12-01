@@ -165,6 +165,11 @@ class EnvironmentalMonitor: ObservableObject {
             baroReading.stationPressureHPa = self.stationPressure
             baroReading.seaLevelPressureHPa = h
             SensorOrchestrator.shared.injectReading(baroReading)
+            // Same sample feeds the on-device pressure-tendency computation.
+            PressureTendencyEngine.shared.add(PressureSample(
+                time: baroReading.timestamp,
+                pressureHPa: self.stationPressure,
+                motion: motionState))
         }
 
         guard ph.count >= 5, let c = cell else { return }

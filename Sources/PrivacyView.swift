@@ -317,7 +317,8 @@ struct PrivacyView: View {
             "location_method","privacy_epsilon","anonymization_version",
             "event_triggered","event_type",
             "station_pressure_hpa","sea_level_pressure_hpa","altitude_m",
-            "device_model","motion_state"
+            "device_model","motion_state",
+            "tendency_window_h","tendency_uncertainty_hpa","tendency_samples","tendency_steps"
         ].joined(separator:",") + "\n"
         let allFiles = (try? FileManager.default.contentsOfDirectory(
             at: dataDir, includingPropertiesForKeys: nil)) ?? []
@@ -358,6 +359,10 @@ struct PrivacyView: View {
                 let altM     = json["altitudeM"] as? Double ?? 0
                 let model    = json["deviceModel"] as? String ?? ""
                 let motion   = json["motionState"] as? String ?? ""
+                let tWin     = json["tendencyWindowHours"] as? Int ?? 0
+                let tUnc     = json["tendencyUncertaintyHPa"] as? Double ?? 0
+                let tN       = json["tendencySampleCount"] as? Int ?? 0
+                let tSteps   = json["tendencyStepCount"] as? Int ?? 0
 
                 // Compute local timestamp from UTC
                 let localTs2: String
@@ -394,7 +399,8 @@ struct PrivacyView: View {
                     stationP > 0 ? String(format:"%.4f", stationP) : "",
                     seaLevelP > 0 ? String(format:"%.4f", seaLevelP) : "",
                     String(format:"%.2f", altM),
-                    csvField(model), csvField(motion)
+                    csvField(model), csvField(motion),
+                    "\(tWin)", String(format:"%.4f", tUnc), "\(tN)", "\(tSteps)"
                 ].joined(separator:",") + "\n"
                 rowCount += 1
             }
