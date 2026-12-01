@@ -42,7 +42,9 @@ enum DemoMode {
 enum PilotConfig {
     static let deviceCount = 10
     static let regionLabel = "Palo Alto, CA"
-    static let statusLine = "\(deviceCount)-device research pilot · \(regionLabel)"
+    /// Shown in the app. No device count: only phones running the current
+    /// build count, and that number changes — keep it out of the UI.
+    static let statusLine = "Research pilot · \(regionLabel)"
     /// Validation claim, correctly scoped. Keep the qualifiers.
     static let validationLine = "r = 0.97 vs. co-located NOAA ASOS (barometric pressure, stationary outdoor)"
 }
