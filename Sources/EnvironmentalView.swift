@@ -81,24 +81,24 @@ struct EnvironmentalView: View {
                         .clipShape(RoundedRectangle(cornerRadius:14))
 
                         VStack(alignment:.leading, spacing:10) {
-                            Text("What This Network Detects")
+                            Text("What This Network Measures")
                                 .font(.headline).foregroundColor(.white)
                             EDCard(i:"cloud.bolt.rain.fill", c:.blue,
                                 t:"Weather Fronts",
-                                d:"Pressure drops signal storms 2-6 hours early. Sub-kilometer resolution in cities — impossible with fixed weather station networks.")
+                                d:"Pressure changes from many phones can fill gaps between fixed weather stations. Accuracy is being validated against NOAA stations in the pilot.")
 
                             EDCard(i:"waveform", c:.purple,
                                 t:"Acoustic Events",
-                                d:"Explosions detected via level analysis only. No audio ever recorded or transmitted.")
+                                d:"Loud events flagged from sound level only, while the app is open. No audio is ever recorded or transmitted.")
                             EDCard(i:"figure.mind.and.body", c:.cyan,
                                 t:"Community Wellness",
-                                d:"Anonymized wellness signals — sleep quality, activity, acoustic stress, and fatigue — reveal where communities are overstressed or under-rested weeks before official health systems detect anything.")
+                                d:"Experimental and optional. A wellness score computed on your phone from activity, sleep and sound level. Not used for weather research.")
                             EDCard(i:"heart.text.square.fill", c:.red,
                                 t:"Population Health Signals",
-                                d:"Aggregate health pattern deviations across thousands of devices provide 2-3 week early warning of illness spread. No individual health data ever transmitted.")
+                                d:"Experimental research idea, not an active feature: whether aggregate health deviations could signal illness spread. No individual health data is transmitted.")
                             EDCard(i:"globe.americas.fill", c:.green,
                                 t:"Research Vision",
-                                d:"A global iPhone sensor network could achieve sub-kilometer atmospheric resolution in cities. WorldPulse is validating the calibration methodology to make that possible, starting with a 10-device NOAA-validated pilot.")
+                                d:"A global iPhone sensor network could achieve sub-kilometer atmospheric resolution in cities. WorldPulse is validating the calibration methodology to make that possible, starting with a 10-device pilot compared against NOAA weather stations.")
                         }
 
                         let visibleEvents = mon.recentEvents

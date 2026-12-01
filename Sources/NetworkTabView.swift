@@ -17,7 +17,7 @@ struct NetworkTabView: View {
                         Image(systemName: "lock.shield.fill")
                             .foregroundColor(.green)
                             .font(.caption)
-                        Text("No audio recorded · No location stored · Anonymous grid-cell data only")
+                        Text("No audio recorded · Location kept to a 5 km grid cell")
                             .font(.caption2)
                             .foregroundColor(.white.opacity(0.6))
                     }

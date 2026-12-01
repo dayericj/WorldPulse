@@ -14,10 +14,10 @@ class ConsentManager: ObservableObject {
                 ConsentCategory(rawValue: k).map { ($0, v) }
             })
         } else {
-            // First launch — default ALL consents to true
-            // User can opt out from Privacy tab
+            // First launch — everything off until the user opts in during
+            // onboarding (or later in the Privacy tab).
             consents = Dictionary(uniqueKeysWithValues:
-                ConsentCategory.allCases.map { ($0, true) })
+                ConsentCategory.allCases.map { ($0, false) })
             save()
         }
         hasCompletedOnboarding = UserDefaults.standard.bool(forKey: "wp_onboarded")

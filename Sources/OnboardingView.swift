@@ -26,14 +26,18 @@ struct OnboardingView: View {
                             .frame(maxWidth:.infinity).padding(.vertical,18).background(Color.cyan)
                             .clipShape(RoundedRectangle(cornerRadius:16))
                     } else {
-                        let ok = sel.values.contains(true)
+                        let ok = ConsentCategory.allCases
+                            .filter(\.isRequiredToContribute)
+                            .allSatisfy { sel[$0] == true }
                         Button(action:{sel.forEach{cm.setConsent($1,for:$0)};cm.completeOnboarding()}){
                             Label("Join WorldPulse",systemImage:"checkmark.shield.fill").font(.headline)
                                 .foregroundColor(.black).frame(maxWidth:.infinity).padding(.vertical,18)
                                 .background(ok ? Color.cyan:Color.gray.opacity(0.4))
                                 .clipShape(RoundedRectangle(cornerRadius:16))
                         }.disabled(!ok)
-                        Text("Select at least one sensor").font(.caption).foregroundColor(.white.opacity(0.4))
+                        Text("Approximate Location and Air Pressure are needed to contribute")
+                            .font(.caption).foregroundColor(.white.opacity(0.4))
+                            .multilineTextAlignment(.center)
                     }
                 }.padding(.horizontal,24).padding(.bottom,40)
             }
@@ -58,10 +62,10 @@ struct WelcomePage: View {
                 Text("WorldPulse puts it to work.").font(.title3).foregroundColor(.white.opacity(0.65))
             }
             VStack(spacing:12) {
-                FRow(icon:"barometer",text:"Detects storms 2-6 hours before satellites")
-                FRow(icon:"waveform.path",text:"Real-time earthquake detection")
-                FRow(icon:"heart.text.square",text:"Disease outbreak signals weeks early")
-                FRow(icon:"lock.shield.fill",text:"Privacy-first. No audio. No location stored.")
+                FRow(icon:"barometer",text:"Measures air pressure for weather research")
+                FRow(icon:"square.grid.3x3",text:"Readings placed in a 5 km grid, not your address")
+                FRow(icon:"lock.shield.fill",text:"No audio recorded. Data stays on your phone during the pilot.")
+                FRow(icon:"flask",text:PilotConfig.statusLine)
             }.padding(.horizontal,36)
             Spacer()
         }
@@ -79,18 +83,18 @@ struct HowItWorksPage: View {
         ScrollView { VStack(spacing:20) {
             Text("You contribute anonymously.").font(.largeTitle.bold()).foregroundColor(.white)
                 .multilineTextAlignment(.center).padding(.top,20).padding(.horizontal,24)
-            Text("We detect earthquakes, storms, and health signals — using your phone's sensors combined with millions of others.")
+            Text("Your phone's barometer measures air pressure. Many phones together can show weather changes between official weather stations.")
                 .font(.body).foregroundColor(.white.opacity(0.7)).multilineTextAlignment(.center).padding(.horizontal,24)
             VStack(spacing:12) {
-                EventTypeRow(icon:"waveform.path", color:.orange,
-                    title:"Earthquakes",
-                    detail:"Synchronized accelerometer spikes across devices identify tremors minutes before official alerts.")
                 EventTypeRow(icon:"cloud.bolt.rain.fill", color:.blue,
                     title:"Storms & Weather Fronts",
-                    detail:"Pressure drops detected 2-6 hours before satellites resolve incoming weather systems.")
+                    detail:"Pressure changes measured by many phones can help researchers track fronts and storms in more detail.")
+                EventTypeRow(icon:"checkmark.seal", color:.green,
+                    title:"Research Pilot",
+                    detail:"WorldPulse is in an early research pilot. Readings are compared against official NOAA weather stations to measure accuracy.")
                 EventTypeRow(icon:"heart.text.square.fill", color:.red,
-                    title:"Health Signals",
-                    detail:"Population-level HRV and sleep deviations reveal outbreak signatures weeks before hospitals report.")
+                    title:"Health Signals (optional, experimental)",
+                    detail:"If you opt in, a deviation score is computed on your phone from Apple Health data. It is not used for weather research.")
             }.padding(.horizontal,24)
             Spacer(minLength:20)
         }}
@@ -142,8 +146,18 @@ struct ConsentPage: View {
                 HStack(spacing:14){
                     Toggle("",isOn:Binding(get:{sel[cat]==true},set:{sel[cat]=$0}))
                         .toggleStyle(SwitchToggleStyle(tint:.cyan)).labelsHidden()
-                    VStack(alignment:.leading,spacing:3){Text(cat.title).font(.subheadline.bold()).foregroundColor(.white)
-                        Text(cat.detail).font(.caption).foregroundColor(.white.opacity(0.6)).lineLimit(2)}
+                    VStack(alignment:.leading,spacing:3){
+                        HStack(spacing:6) {
+                            Text(cat.title).font(.subheadline.bold()).foregroundColor(.white)
+                            if cat.isRequiredToContribute {
+                                Text("REQUIRED").font(.system(size:9,weight:.heavy))
+                                    .foregroundColor(.cyan)
+                                    .padding(.horizontal,5).padding(.vertical,2)
+                                    .overlay(Capsule().stroke(Color.cyan.opacity(0.6),lineWidth:1))
+                            }
+                        }
+                        Text(cat.detail).font(.caption).foregroundColor(.white.opacity(0.6))
+                            .fixedSize(horizontal:false, vertical:true)}
                     Spacer()
                 }.padding(14).background(on ? Color.cyan.opacity(0.1):Color.white.opacity(0.05))
                 .overlay(RoundedRectangle(cornerRadius:12).stroke(on ? Color.cyan.opacity(0.5):Color.white.opacity(0.1),lineWidth:1))

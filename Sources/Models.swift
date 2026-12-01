@@ -74,25 +74,39 @@ enum ConsentCategory: String, CaseIterable, Codable {
     case healthSignals = "health"
     case networkMesh = "network"
     case computeDonation = "compute"
+    // Titles and details must describe what the app actually does today —
+    // this text is what users consent to. Raw values are unchanged so saved
+    // consents keep working.
     var title: String {
         switch self {
-        case .locationAggregated: return "Location (plus or minus 5km)"
-        case .environmentalSensors: return "Environmental Sensors"
-        case .audioAnomaly: return "Audio Anomaly"
-        case .healthSignals: return "Health Signals"
-        case .networkMesh: return "Mesh Network"
-        case .computeDonation: return "Compute Donation"
+        case .locationAggregated:   return "Approximate Location (5 km)"
+        case .environmentalSensors: return "Air Pressure & Motion"
+        case .audioAnomaly:         return "Sound Level"
+        case .healthSignals:        return "Health Signals (experimental)"
+        case .networkMesh:          return "Network Quality"
+        case .computeDonation:      return "Device Availability"
         }
     }
     var detail: String {
         switch self {
-        case .locationAggregated: return "Grid cell only. Exact location never stored."
-        case .environmentalSensors: return "Barometric, seismic, weather monitoring."
-        case .audioAnomaly: return "Level detection only. No audio recorded."
-        case .healthSignals: return "Anonymized aggregate patterns only."
-        case .networkMesh: return "Encrypted relay during disasters."
-        case .computeDonation: return "Idle CPU while charging on WiFi."
+        case .locationAggregated:
+            return "Places readings in a 5 km grid cell. Coarse location keeps the app running in the background so it can keep measuring. Your exact position is not saved with readings."
+        case .environmentalSensors:
+            return "Barometric pressure (the main weather measurement) and phone motion level."
+        case .audioAnomaly:
+            return "Loudness from short microphone samples while the app is open. No audio is recorded or saved."
+        case .healthSignals:
+            return "Reads heart rate, steps, HRV and sleep from Apple Health on your phone and saves only a deviation score."
+        case .networkMesh:
+            return "Whether you're on Wi-Fi or cellular, and connection quality."
+        case .computeDonation:
+            return "Battery and charging state. No computing tasks run on your phone yet."
         }
+    }
+    /// Needed for the app to record anything useful: readings require a grid
+    /// cell, and pressure is the core measurement.
+    var isRequiredToContribute: Bool {
+        self == .locationAggregated || self == .environmentalSensors
     }
 }
 
