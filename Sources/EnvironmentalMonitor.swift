@@ -31,6 +31,10 @@ class EnvironmentalMonitor: ObservableObject {
     private let eps = 0.1
     private var isInVehicle = false
     private var isStationary = false
+    /// Latest CMMotionActivity as "<activity>/<confidence>", saved with every
+    /// reading so stationary-only (motion-gated) analysis can be done later
+    /// on the same data as the ungated baseline.
+    private(set) var motionState: String = "unknown"
     private var lastSeisEventTime: Date = .distantPast
     private var recentAccel: [(x: Double, y: Double, z: Double)] = []
 
@@ -95,11 +99,30 @@ class EnvironmentalMonitor: ObservableObject {
         guard CMMotionActivityManager.isActivityAvailable() else { return }
         activityManager.startActivityUpdates(to: .main) { [weak self] activity in
             guard let activity = activity else { return }
+            let state = Self.describe(activity)
             DispatchQueue.main.async { [weak self] in
                 self?.isInVehicle  = activity.automotive
                 self?.isStationary = activity.stationary
+                self?.motionState  = state
             }
         }
+    }
+
+    nonisolated private static func describe(_ a: CMMotionActivity) -> String {
+        let kind: String
+        if a.automotive      { kind = "automotive" }
+        else if a.cycling    { kind = "cycling" }
+        else if a.running    { kind = "running" }
+        else if a.walking    { kind = "walking" }
+        else if a.stationary { kind = "stationary" }
+        else                 { kind = "unknown" }
+        let conf: String
+        switch a.confidence {
+        case .high:   conf = "high"
+        case .medium: conf = "medium"
+        default:      conf = "low"
+        }
+        return "\(kind)/\(conf)"
     }
 
     // MARK: - Barometric

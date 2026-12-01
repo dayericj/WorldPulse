@@ -37,14 +37,56 @@ struct SensorReading: Identifiable, Codable {
     var eventType: String = ""
     var localTimestamp: String = ""     // ISO8601 in device local timezone
     var utcOffset: String = ""          // e.g. "-07:00" for PDT
+    var deviceModel: String = ""        // hardware identifier, e.g. "iPhone15,3"
+    var motionState: String = "unknown" // CMMotionActivity at record time, e.g. "stationary/high"
 
-    // Explicit CodingKeys ensures ALL fields are encoded/decoded
+    // Explicit CodingKeys ensures ALL fields are encoded/decoded.
+    // NOTE: the four pressure/altitude fields were missing from this list until
+    // v1.1.0 build 5, so earlier archived readings never stored them — only
+    // `value` (sea-level pressure / 1100) survived.
     enum CodingKeys: String, CodingKey {
         case id, timestamp, sensorType, gridCell, value, confidence
         case gridResolutionKm, deviceIdToken, appVersion, iosVersion
         case batteryLevel, isCharging, locationAccuracyM, locationMethod
         case privacyEpsilon, anonymizationVersion, eventTriggered, eventType
         case localTimestamp, utcOffset
+        case altitudeM, altitudeOffsetHPa, stationPressureHPa, seaLevelPressureHPa
+        case deviceModel, motionState
+    }
+}
+
+// Tolerant decoding: optional fields fall back to defaults when absent, so
+// readings archived by older builds (missing newer keys) still load.
+// Declared in an extension to keep the memberwise initializer.
+extension SensorReading {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id         = try c.decode(UUID.self, forKey: .id)
+        timestamp  = try c.decode(Date.self, forKey: .timestamp)
+        sensorType = try c.decode(String.self, forKey: .sensorType)
+        gridCell   = try c.decode(GridCell.self, forKey: .gridCell)
+        value      = try c.decode(Double.self, forKey: .value)
+        confidence = try c.decode(Double.self, forKey: .confidence)
+        gridResolutionKm     = try c.decodeIfPresent(Double.self, forKey: .gridResolutionKm) ?? 5.0
+        deviceIdToken        = try c.decodeIfPresent(String.self, forKey: .deviceIdToken) ?? ""
+        appVersion           = try c.decodeIfPresent(String.self, forKey: .appVersion) ?? "1.0"
+        iosVersion           = try c.decodeIfPresent(String.self, forKey: .iosVersion) ?? ""
+        batteryLevel         = try c.decodeIfPresent(Double.self, forKey: .batteryLevel) ?? -1.0
+        isCharging           = try c.decodeIfPresent(Bool.self, forKey: .isCharging) ?? false
+        locationAccuracyM    = try c.decodeIfPresent(Double.self, forKey: .locationAccuracyM) ?? 500.0
+        locationMethod       = try c.decodeIfPresent(String.self, forKey: .locationMethod) ?? "significant"
+        privacyEpsilon       = try c.decodeIfPresent(Double.self, forKey: .privacyEpsilon) ?? 1.0
+        anonymizationVersion = try c.decodeIfPresent(String.self, forKey: .anonymizationVersion) ?? "v1"
+        altitudeM            = try c.decodeIfPresent(Double.self, forKey: .altitudeM) ?? 0.0
+        altitudeOffsetHPa    = try c.decodeIfPresent(Double.self, forKey: .altitudeOffsetHPa) ?? 0.0
+        stationPressureHPa   = try c.decodeIfPresent(Double.self, forKey: .stationPressureHPa) ?? 0.0
+        seaLevelPressureHPa  = try c.decodeIfPresent(Double.self, forKey: .seaLevelPressureHPa) ?? 0.0
+        eventTriggered       = try c.decodeIfPresent(Bool.self, forKey: .eventTriggered) ?? false
+        eventType            = try c.decodeIfPresent(String.self, forKey: .eventType) ?? ""
+        localTimestamp       = try c.decodeIfPresent(String.self, forKey: .localTimestamp) ?? ""
+        utcOffset            = try c.decodeIfPresent(String.self, forKey: .utcOffset) ?? ""
+        deviceModel          = try c.decodeIfPresent(String.self, forKey: .deviceModel) ?? ""
+        motionState          = try c.decodeIfPresent(String.self, forKey: .motionState) ?? "unknown"
     }
 }
 

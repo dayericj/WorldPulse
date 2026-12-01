@@ -316,7 +316,8 @@ struct PrivacyView: View {
             "battery_level","is_charging","location_accuracy_m",
             "location_method","privacy_epsilon","anonymization_version",
             "event_triggered","event_type",
-            "station_pressure_hpa","sea_level_pressure_hpa","altitude_m"
+            "station_pressure_hpa","sea_level_pressure_hpa","altitude_m",
+            "device_model","motion_state"
         ].joined(separator:",") + "\n"
         let allFiles = (try? FileManager.default.contentsOfDirectory(
             at: dataDir, includingPropertiesForKeys: nil)) ?? []
@@ -355,6 +356,8 @@ struct PrivacyView: View {
                 let stationP = json["stationPressureHPa"] as? Double ?? 0
                 let seaLevelP = json["seaLevelPressureHPa"] as? Double ?? 0
                 let altM     = json["altitudeM"] as? Double ?? 0
+                let model    = json["deviceModel"] as? String ?? ""
+                let motion   = json["motionState"] as? String ?? ""
 
                 // Compute local timestamp from UTC
                 let localTs2: String
@@ -390,7 +393,8 @@ struct PrivacyView: View {
                     evtType,
                     stationP > 0 ? String(format:"%.4f", stationP) : "",
                     seaLevelP > 0 ? String(format:"%.4f", seaLevelP) : "",
-                    String(format:"%.2f", altM)
+                    String(format:"%.2f", altM),
+                    model, motion
                 ].joined(separator:",") + "\n"
                 rowCount += 1
             }

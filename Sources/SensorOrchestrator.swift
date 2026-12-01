@@ -632,7 +632,9 @@ self.rec(SensorReading(
 
     private func record(_ reading: SensorReading, locationMethod: String?) {
         var r = reading
-        r.deviceIdToken       = worldPulseDeviceToken()
+        r.deviceIdToken       = worldPulseDeviceToken(for: r.timestamp)   // rotates daily
+        r.deviceModel         = Self.hardwareModel
+        r.motionState         = EnvironmentalMonitor.shared.motionState
         r.altitudeM           = deviceAltitudeM
         // Pressure correction: +1 hPa per 8m altitude
         r.altitudeOffsetHPa   = deviceAltitudeM / 8.0
@@ -644,10 +646,9 @@ self.rec(SensorReading(
         r.isCharging          = device.batteryState == .charging
                                 || device.batteryState == .full
         r.iosVersion          = device.systemVersion
-        r.appVersion          = Bundle.main.infoDictionary?[
-                                "CFBundleShortVersionString"] as? String ?? "1.0"
+        r.appVersion          = Self.appVersionString
         r.privacyEpsilon      = eps
-        r.anonymizationVersion = "v1"
+        r.anonymizationVersion = "v2-daily-token"
         r.gridResolutionKm    = 5.0
         if let method = locationMethod { r.locationMethod = method }
         if let acc = lastLocation?.horizontalAccuracy, acc >= 0 {
@@ -668,6 +669,25 @@ self.rec(SensorReading(
         buf.append(r)
         if buf.count >= 5 { flushBuffer() }
     }
+
+    /// Hardware identifier such as "iPhone15,3" (needed to report data quality
+    /// by phone model). Simulator reports its host machine identifier.
+    static let hardwareModel: String = {
+        var info = utsname()
+        uname(&info)
+        let bytes = Mirror(reflecting: info.machine).children.compactMap { $0.value as? Int8 }
+        let chars = bytes.prefix { $0 != 0 }.map { Character(UnicodeScalar(UInt8(bitPattern: $0))) }
+        return String(chars)
+    }()
+
+    /// "1.1.0 (5)" — marketing version plus build, so data from different
+    /// builds can be told apart.
+    static let appVersionString: String = {
+        let info = Bundle.main.infoDictionary
+        let short = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return "\(short) (\(build))"
+    }()
 
     /// Hands buffered readings to UploadService, which persists them first.
     private func flushBuffer() {

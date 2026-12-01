@@ -226,50 +226,13 @@ actor UploadService {
 
     private let base = "https://api.worldpulse.io/v1"
     private let batchSize = 500
-    private let token: String
 
     // Retry state: exponential backoff with jitter, honoring Retry-After.
     private var consecutiveFailures = 0
     private var nextAttemptAt: Date = .distantPast
     private var isFlushing = false
 
-    // MARK: — Keychain helpers
-    static let keychainKey = "com.worldpulse.device_token"
-
-    static func readFromKeychain() -> String? {
-        let q: [CFString: Any] = [
-            kSecClass:       kSecClassGenericPassword,
-            kSecAttrAccount: keychainKey,
-            kSecReturnData:  true,
-            kSecMatchLimit:  kSecMatchLimitOne
-        ]
-        var ref: AnyObject?
-        guard SecItemCopyMatching(q as CFDictionary, &ref) == errSecSuccess,
-              let data = ref as? Data,
-              let value = String(data: data, encoding: .utf8)
-        else { return nil }
-        return value
-    }
-
-    static func writeToKeychain(_ value: String) {
-        let data = Data(value.utf8)
-        let del: [CFString: Any] = [
-            kSecClass:       kSecClassGenericPassword,
-            kSecAttrAccount: keychainKey
-        ]
-        SecItemDelete(del as CFDictionary)
-        let add: [CFString: Any] = [
-            kSecClass:                kSecClassGenericPassword,
-            kSecAttrAccount:          keychainKey,
-            kSecValueData:            data,
-            kSecAttrAccessible:       kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        ]
-        SecItemAdd(add as CFDictionary, nil)
-    }
-
-    init() {
-        token = worldPulseDeviceToken()
-    }
+    init() {}
 
     // MARK: — Record + upload
 
@@ -325,7 +288,10 @@ actor UploadService {
         var req = URLRequest(url: url, timeoutInterval: 30)
         req.httpMethod = "POST"
         req.addValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.addValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        // TODO(backend design): a rotating token can't authenticate a device
+        // across days. Pick an anonymous auth scheme (e.g. App Attest) before
+        // the backend goes live.
+        req.addValue("Bearer \(worldPulseDeviceToken())", forHTTPHeaderField: "Authorization")
         let e = JSONEncoder()
         e.dateEncodingStrategy = .iso8601
         guard let body = try? e.encode(readings) else { return .rejected }
@@ -366,7 +332,9 @@ actor UploadService {
               let url = URL(string: "\(base)/users/me/data") else { return }
         var req = URLRequest(url: url, timeoutInterval: 30)
         req.httpMethod = "DELETE"
-        req.addValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        // With daily tokens the server can only match today's token; full
+        // server-side deletion needs the backend design noted in send().
+        req.addValue("Bearer \(worldPulseDeviceToken())", forHTTPHeaderField: "Authorization")
         _ = try? await URLSession.shared.data(for: req)
     }
 
@@ -386,20 +354,59 @@ actor UploadService {
     }
 }
 
-// MARK: — Token accessor for SensorOrchestrator
-// Provides the device identity token synchronously for reading enrichment.
-// The Keychain is read once per launch and cached.
-private let cachedDeviceToken: String = {
-    if let existing = UploadService.readFromKeychain() {
-        return existing
+// MARK: — Daily rotating device token
+//
+// Each reading carries a token that changes every UTC day:
+//   token = first 16 bytes of HMAC-SHA256(deviceSecret, "yyyy-MM-dd"), hex.
+// The 32-byte secret is generated on the device, kept in the Keychain and
+// never transmitted, so readings from different days cannot be linked to
+// each other without it. (Previously one permanent token tagged every
+// reading, which made the full history linkable.)
+
+private let deviceSecretKey = "com.worldpulse.device_secret_v2"
+
+private let deviceSecret: SymmetricKey = {
+    let q: [CFString: Any] = [
+        kSecClass: kSecClassGenericPassword,
+        kSecAttrAccount: deviceSecretKey,
+        kSecReturnData: true,
+        kSecMatchLimit: kSecMatchLimitOne
+    ]
+    var ref: AnyObject?
+    if SecItemCopyMatching(q as CFDictionary, &ref) == errSecSuccess,
+       let data = ref as? Data, data.count == 32 {
+        return SymmetricKey(data: data)
     }
-    let fresh = SHA256.hash(data: Data(UUID().uuidString.utf8))
-        .compactMap { String(format: "%02x", $0) }.joined()
-    UploadService.writeToKeychain(fresh)
-    return fresh
+    // First run of this version: remove the legacy permanent token.
+    SecItemDelete([kSecClass: kSecClassGenericPassword,
+                   kSecAttrAccount: "com.worldpulse.device_token"] as CFDictionary)
+    let key = SymmetricKey(size: .bits256)
+    let data = key.withUnsafeBytes { Data($0) }
+    let add: [CFString: Any] = [
+        kSecClass: kSecClassGenericPassword,
+        kSecAttrAccount: deviceSecretKey,
+        kSecValueData: data,
+        kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+    ]
+    SecItemDelete([kSecClass: kSecClassGenericPassword,
+                   kSecAttrAccount: deviceSecretKey] as CFDictionary)
+    SecItemAdd(add as CFDictionary, nil)
+    return key
 }()
 
-func worldPulseDeviceToken() -> String { cachedDeviceToken }
+private let utcDayFormatter: DateFormatter = {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US_POSIX")
+    f.timeZone = TimeZone(identifier: "UTC")
+    f.dateFormat = "yyyy-MM-dd"
+    return f
+}()
+
+func worldPulseDeviceToken(for date: Date = Date()) -> String {
+    let day = utcDayFormatter.string(from: date)
+    let mac = HMAC<SHA256>.authenticationCode(for: Data(day.utf8), using: deviceSecret)
+    return Data(mac).prefix(16).map { String(format: "%02x", $0) }.joined()
+}
 
 // MARK: — Summary CSV export for PrivacyView
 extension UploadService {
@@ -419,7 +426,8 @@ extension UploadService {
             "location_accuracy_m", "location_method",
             "privacy_epsilon", "anonymization_version",
             "event_triggered", "event_type",
-            "app_version", "ios_version"
+            "app_version", "ios_version",
+            "device_model", "motion_state", "device_id_token"
         ].joined(separator: ",")
 
         let df = ISO8601DateFormatter()
@@ -449,7 +457,10 @@ extension UploadService {
                 r.eventTriggered ? "true" : "false",
                 r.eventType,
                 r.appVersion,
-                r.iosVersion
+                r.iosVersion,
+                r.deviceModel,
+                r.motionState,
+                r.deviceIdToken
             ].joined(separator: ",")
         }
 
