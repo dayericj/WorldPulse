@@ -19,29 +19,36 @@ Check items off as they're done, with the build number or branch.
 - [x] CSV quoting fix; compute loop fix; `tools/compare_asos.py` (build 6, `analysis-tools`)
 - [x] On-device pressure-change observations with uncertainty; `tools/tendency_reference.py` with parity check (build 7, `pressure-tendency`)
 - [x] Pilot UI: 3 tabs (Now, Pressure, Privacy); sound, health, device-availability, seismic alerts and demo content switched off and hidden (build 8, `pilot-ui`)
+- [x] Accurate permission prompts; pilot label without device count (build 9)
+- [x] Per-reading quality: measured pressure noise (hPa) + confidence from noise, motion and jumps (replaces fixed 0.88); thermal state on every reading; 3 h tendency buffer restored from disk after relaunch (build 10, `data-quality`)
 - [x] First result: 1 phone, 1 night vs. KSQL: 1 h change RMSE 0.24 hPa, 3 h 0.23 hPa, bias ≈ 0; stationary noise 0.027 hPa vs. ~0.18 moving
+- [x] Second result (build 9, 2026-12-01/02): two co-located iPhone 12 Pro Max (iPhone13,4), 16–18 h each, no cellular service
+  - Pressure every minute, no gaps; ~57 readings/h; 91–92% valid-observation rate (phones still all night)
+  - Parity: 61/62 on-device tendency observations match the Python reference within 0.0002 hPa (1 at 0.012, window-edge timestamp rounding)
+  - Phone-to-phone: 1 h changes agree to 0.008 hPa RMS, 3 h to 0.024; fixed offset 0.08 hPa, steady all night (sd 0.014)
+  - vs KSQL: 1 h change RMSE 0.16–0.17 hPa, 3 h 0.13–0.14, bias ≈ 0 (KSQL rounding floor ≈ 0.14)
+  - Battery: whole phone ~0.8–0.9%/h (95% → 80%); WorldPulse = 7% of battery use, 8.5 h background since midnight
 
 ## A. Before submitting (app and data)
 
-- [ ] ★ Replace hardcoded confidence 0.88 on raw pressure readings with a real per-reading quality value (or drop it)
 - [ ] ★ Permanently move HealthKit, wellness, seismic, Cities, Global Events, Dashboard and compute code out of the main build (now only hidden/disabled; keep on a branch); remove HealthKit entitlement and usage strings
 - [ ] Wire SimulatedDataBanner/DemoBadge into any screen that shows demo content (demo builds only)
-- [ ] ★ Record device thermal state with each reading to test thermal drift (charging vs. not, warm vs. cool)
 - [ ] ★ Audit old pilot CSVs for invented sample rows (grid cell 829,-2709); redo the r = 0.97 claim on clean data as error in hPa
-- [ ] ★ Rebuild the 3 h pressure buffer after an app relaunch (it currently starts empty)
 - [ ] Privacy epsilon: apply noise at aggregation, or remove the field and the claim
 - [ ] Clean up: unused `noise()` functions, debug `print` statements, visible DEMO labels on all demo content
 
 ## B. Battery
 
-- [ ] ★ Measure with Settings → Battery (per-app share + background time) over a 3–4 h unplugged run. Target ≤ 3%/h
+- [ ] ★ Battery on a daily phone WITH cellular service and normal use (spare phones without service measured ~0.8–0.9%/h whole-phone)
 - [ ] If still > ~5%/h: location accuracy 1 km → 3 km, tested as the only change
 
 ## C. Phase I experiment
 
 - [ ] ★ Finer reference: ASOS 1-minute data and/or a calibrated desk barometer next to 1–2 phones
 - [ ] ★ Write the "pressure jump" event definition before collecting data (rise ≥ X hPa within Y min at the reference)
-- [ ] ★ Recruit 2–3 more phones carried normally for several days (TestFlight external beta): the real gated vs. ungated test
+- [ ] ★ Carry one phone normally for a day while a second stays still: first real gated vs. ungated test
+- [ ] ★ Recruit 2–3 more phones carried normally for several days (TestFlight external beta)
+- [ ] Phones of different models (so far only iPhone13,4 and one iPhone16,2 night)
 - [ ] 15-minute window, after the build 7 parity check passes and the finer reference is in place
 - [ ] Report coverage by phone model and valid-observation rate per phone-hour
 - [ ] Replace "1 hPa per 8 m" with the standard (hypsometric) reduction; recalibrate altitude when the phone moves (absolute pressure only)

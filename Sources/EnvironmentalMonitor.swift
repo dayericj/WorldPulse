@@ -32,6 +32,7 @@ class EnvironmentalMonitor: ObservableObject {
     private var ph: [Double] = []
     private var lastBaroInjectTime: Date = .distantPast
     private var lastBaroProcessTime: Date = .distantPast
+    private var lastStoredStationPressure: Double?
     private var cell: GridCell?
     private let eps = 0.1
     private var isInVehicle = false
@@ -172,12 +173,19 @@ class EnvironmentalMonitor: ObservableObject {
         let now = Date()
         if now.timeIntervalSince(lastBaroInjectTime) >= 60.0, let c = cell {
             lastBaroInjectTime = now
+            // Quality from measured data (was a fixed 0.88 on every reading).
+            let noise = ReadingQuality.detrendedNoise(ph)
+            let step = lastStoredStationPressure.map { self.stationPressure - $0 }
+            lastStoredStationPressure = self.stationPressure
             var baroReading = SensorReading(
                 id:.init(), timestamp:Date(),
                 sensorType:"barometric", gridCell:c,
-                value:h/1100.0, confidence:0.88)
+                value:h/1100.0,
+                confidence: ReadingQuality.confidence(
+                    noiseHPa: noise, motionState: motionState, stepHPa: step))
             baroReading.stationPressureHPa = self.stationPressure
             baroReading.seaLevelPressureHPa = h
+            baroReading.pressureNoiseHPa = noise ?? -1   // -1 = not enough samples yet
             SensorOrchestrator.shared.injectReading(baroReading)
             // Same sample feeds the on-device pressure-tendency computation.
             PressureTendencyEngine.shared.add(PressureSample(

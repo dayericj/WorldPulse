@@ -114,6 +114,53 @@ enum PressureTendency {
     }
 }
 
+// MARK: - Per-reading quality
+
+/// Quality of one stored pressure reading. `noiseHPa` is a measured error
+/// bar (scatter of the last ~5 min of 10-second samples around a straight
+/// line). `confidence` (0-1) combines it with motion state and sudden jumps
+/// for display/ranking; the scientific field is noiseHPa.
+enum ReadingQuality {
+    /// Standard deviation of residuals after removing a linear trend.
+    /// Samples are assumed evenly spaced (10 s). Needs >= 5 samples.
+    static func detrendedNoise(_ xs: [Double]) -> Double? {
+        let n = xs.count
+        guard n >= 5 else { return nil }
+        let ts = (0..<n).map(Double.init)
+        let tm = ts.reduce(0, +) / Double(n)
+        let xm = xs.reduce(0, +) / Double(n)
+        var sxx = 0.0, sxy = 0.0
+        for i in 0..<n { sxx += (ts[i] - tm) * (ts[i] - tm); sxy += (ts[i] - tm) * (xs[i] - xm) }
+        let slope = sxx > 0 ? sxy / sxx : 0
+        var ss = 0.0
+        for i in 0..<n { let r = xs[i] - (xm + slope * (ts[i] - tm)); ss += r * r }
+        return (ss / Double(n - 2)).squareRoot()
+    }
+
+    /// Stationary readings are most trustworthy; moving phones change altitude.
+    static func motionFactor(_ state: String) -> Double {
+        switch state {
+        case "stationary/high":   return 1.0
+        case "stationary/medium": return 0.9
+        case "stationary/low":    return 0.8
+        default:
+            if state.hasPrefix("automotive") { return 0.3 }
+            if state.hasPrefix("walking") || state.hasPrefix("running")
+                || state.hasPrefix("cycling") { return 0.4 }
+            return 0.6   // unknown
+        }
+    }
+
+    /// noise 0.027 hPa (still phone) -> ~0.93; 0.18 hPa (moving) -> ~0.24.
+    /// A jump > 0.25 hPa since the previous stored reading halves it.
+    static func confidence(noiseHPa: Double?, motionState: String, stepHPa: Double?) -> Double {
+        let noiseFactor = noiseHPa.map { 1 / (1 + ($0 / 0.1) * ($0 / 0.1)) } ?? 0.7
+        let stepFactor = (stepHPa.map { abs($0) > PressureTendency.stepFlagHPa } ?? false) ? 0.5 : 1.0
+        let c = motionFactor(motionState) * noiseFactor * stepFactor
+        return (min(0.99, max(0.05, c)) * 1000).rounded() / 1000
+    }
+}
+
 // MARK: - Engine: buffers samples and emits observations hourly
 
 @MainActor
@@ -126,6 +173,7 @@ final class PressureTendencyEngine: ObservableObject {
     private var countDay = Date()
 
     private var buffer: [PressureSample] = []
+    private var restoreStarted = false
     private var lastEvaluatedHour: Date?
     private let calendar = Calendar(identifier: .gregorian)
 
@@ -134,6 +182,7 @@ final class PressureTendencyEngine: ObservableObject {
     /// Called once per stored barometric reading (~1/min). Note: the buffer is
     /// in memory, so after an app relaunch the 3 h window refills from scratch.
     func add(_ sample: PressureSample) {
+        restoreIfNeeded()
         buffer.append(sample)
         let keepFrom = sample.time.addingTimeInterval(-3.25 * 3600)
         if let first = buffer.first, first.time < keepFrom {
@@ -151,6 +200,31 @@ final class PressureTendencyEngine: ObservableObject {
         for obs in PressureTendency.evaluate(buffer, at: hourStart) {
             record(obs)
         }
+    }
+
+    /// After an app relaunch the in-memory buffer is empty. Refill it once from
+    /// readings already saved on disk, so the next hourly evaluation sees the
+    /// full 3 h window instead of only post-launch samples. (No backfill of
+    /// evaluations missed while the app wasn't running.)
+    private func restoreIfNeeded() {
+        guard !restoreStarted else { return }
+        restoreStarted = true
+        let since = Date().addingTimeInterval(-3.25 * 3600)
+        Task { [weak self] in
+            let saved = await ReadingStore.shared.readings(sensorType: "barometric", since: since)
+            let samples = saved
+                .filter { $0.stationPressureHPa > 0 }
+                .map { PressureSample(time: $0.timestamp, pressureHPa: $0.stationPressureHPa,
+                                      motion: $0.motionState) }
+            self?.merge(samples)
+        }
+    }
+
+    private func merge(_ saved: [PressureSample]) {
+        // Saved timestamps are whole seconds (ISO-8601), so compare by second.
+        let have = Set(buffer.map { Int($0.time.timeIntervalSince1970) })
+        let older = saved.filter { !have.contains(Int($0.time.timeIntervalSince1970)) }
+        buffer = (older + buffer).sorted { $0.time < $1.time }
     }
 
     private func record(_ obs: TendencyObservation) {

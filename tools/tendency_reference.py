@@ -132,7 +132,7 @@ if __name__ == "__main__":
         missing = dev.parity_diff.isna().sum()
         print(f"\nParity vs on-device observations: {len(dev)} rows; "
               f"max |difference| {dev.parity_diff.max():.4f} hPa; "
-              f"{missing} not reproducible (expected after an app relaunch, which resets the 3 h buffer)")
+              f"{missing} not reproducible (possible after an app relaunch before build 10, which reset the 3 h buffer)")
         bad = dev[dev.parity_diff > 0.01]
         if len(bad):
             print("MISMATCHES > 0.01 hPa:")

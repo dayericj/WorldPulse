@@ -437,7 +437,8 @@ extension UploadService {
             "app_version", "ios_version",
             "device_model", "motion_state", "device_id_token",
             "tendency_window_h", "tendency_uncertainty_hpa",
-            "tendency_samples", "tendency_steps"
+            "tendency_samples", "tendency_steps",
+            "pressure_noise_hpa", "thermal_state"
         ].joined(separator: ",")
 
         let df = ISO8601DateFormatter()
@@ -480,7 +481,9 @@ extension UploadService {
                 "\(r.tendencyWindowHours)",
                 String(format: "%.4f", r.tendencyUncertaintyHPa),
                 "\(r.tendencySampleCount)",
-                "\(r.tendencyStepCount)"
+                "\(r.tendencyStepCount)",
+                String(format: "%.4f", r.pressureNoiseHPa),
+                q(r.thermalState)
             ].joined(separator: ",")
         }
 

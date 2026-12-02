@@ -644,6 +644,7 @@ self.rec(SensorReading(
         r.deviceIdToken       = worldPulseDeviceToken(for: r.timestamp)   // rotates daily
         r.deviceModel         = Self.hardwareModel
         r.motionState         = EnvironmentalMonitor.shared.motionState
+        r.thermalState        = Self.thermalStateName(ProcessInfo.processInfo.thermalState)
         r.altitudeM           = deviceAltitudeM
         // Pressure correction: +1 hPa per 8m altitude
         r.altitudeOffsetHPa   = deviceAltitudeM / 8.0
@@ -677,6 +678,17 @@ self.rec(SensorReading(
 
         buf.append(r)
         if buf.count >= 5 { flushBuffer() }
+    }
+
+    /// Recorded with every reading so thermal drift can be studied.
+    static func thermalStateName(_ s: ProcessInfo.ThermalState) -> String {
+        switch s {
+        case .nominal:  return "nominal"
+        case .fair:     return "fair"
+        case .serious:  return "serious"
+        case .critical: return "critical"
+        @unknown default: return "unknown"
+        }
     }
 
     /// "Strong motion" alerts are seismic-style alerts; off in the pilot.

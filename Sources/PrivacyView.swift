@@ -318,7 +318,8 @@ struct PrivacyView: View {
             "event_triggered","event_type",
             "station_pressure_hpa","sea_level_pressure_hpa","altitude_m",
             "device_model","motion_state",
-            "tendency_window_h","tendency_uncertainty_hpa","tendency_samples","tendency_steps"
+            "tendency_window_h","tendency_uncertainty_hpa","tendency_samples","tendency_steps",
+            "pressure_noise_hpa","thermal_state"
         ].joined(separator:",") + "\n"
         let allFiles = (try? FileManager.default.contentsOfDirectory(
             at: dataDir, includingPropertiesForKeys: nil)) ?? []
@@ -363,6 +364,8 @@ struct PrivacyView: View {
                 let tUnc     = json["tendencyUncertaintyHPa"] as? Double ?? 0
                 let tN       = json["tendencySampleCount"] as? Int ?? 0
                 let tSteps   = json["tendencyStepCount"] as? Int ?? 0
+                let pNoise   = json["pressureNoiseHPa"] as? Double ?? 0
+                let thermal  = json["thermalState"] as? String ?? ""
 
                 // Compute local timestamp from UTC
                 let localTs2: String
@@ -400,7 +403,8 @@ struct PrivacyView: View {
                     seaLevelP > 0 ? String(format:"%.4f", seaLevelP) : "",
                     String(format:"%.2f", altM),
                     csvField(model), csvField(motion),
-                    "\(tWin)", String(format:"%.4f", tUnc), "\(tN)", "\(tSteps)"
+                    "\(tWin)", String(format:"%.4f", tUnc), "\(tN)", "\(tSteps)",
+                    String(format:"%.4f", pNoise), csvField(thermal)
                 ].joined(separator:",") + "\n"
                 rowCount += 1
             }

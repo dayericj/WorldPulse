@@ -44,6 +44,8 @@ struct SensorReading: Identifiable, Codable {
     var tendencyUncertaintyHPa: Double = 0.0
     var tendencySampleCount: Int = 0
     var tendencyStepCount: Int = 0
+    var pressureNoiseHPa: Double = 0.0   // barometric only: measured scatter (hPa); -1 = unknown
+    var thermalState: String = ""        // ProcessInfo thermal state: nominal/fair/serious/critical
 
     // Explicit CodingKeys ensures ALL fields are encoded/decoded.
     // NOTE: the four pressure/altitude fields were missing from this list until
@@ -58,6 +60,7 @@ struct SensorReading: Identifiable, Codable {
         case altitudeM, altitudeOffsetHPa, stationPressureHPa, seaLevelPressureHPa
         case deviceModel, motionState
         case tendencyWindowHours, tendencyUncertaintyHPa, tendencySampleCount, tendencyStepCount
+        case pressureNoiseHPa, thermalState
     }
 }
 
@@ -97,6 +100,8 @@ extension SensorReading {
         tendencyUncertaintyHPa = try c.decodeIfPresent(Double.self, forKey: .tendencyUncertaintyHPa) ?? 0.0
         tendencySampleCount    = try c.decodeIfPresent(Int.self, forKey: .tendencySampleCount) ?? 0
         tendencyStepCount      = try c.decodeIfPresent(Int.self, forKey: .tendencyStepCount) ?? 0
+        pressureNoiseHPa       = try c.decodeIfPresent(Double.self, forKey: .pressureNoiseHPa) ?? 0.0
+        thermalState           = try c.decodeIfPresent(String.self, forKey: .thermalState) ?? ""
     }
 }
 
