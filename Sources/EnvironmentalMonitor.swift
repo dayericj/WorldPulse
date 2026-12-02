@@ -107,6 +107,7 @@ class EnvironmentalMonitor: ObservableObject {
 
     private func startActivityMonitoring() {
         guard CMMotionActivityManager.isActivityAvailable() else { return }
+        refreshStillness()
         activityManager.startActivityUpdates(to: .main) { [weak self] activity in
             guard let activity = activity else { return }
             let state = Self.describe(activity)
@@ -114,13 +115,62 @@ class EnvironmentalMonitor: ObservableObject {
                 self?.isInVehicle  = activity.automotive
                 self?.isStationary = activity.stationary
                 self?.motionState  = state
-                if activity.stationary {
-                    if self?.stillSince == nil { self?.stillSince = Date() }
-                } else {
-                    self?.stillSince = nil
+                self?.refreshStillness()
+            }
+        }
+    }
+
+    /// Rebuilds `stillSince` from the motion coprocessor's activity history
+    /// instead of from the moment this process saw its first "stationary"
+    /// update. The old way restarted at 0 every time the app was relaunched
+    /// or the screen was woken (a tap often yields a brief non-stationary
+    /// update). Uses the same 3-minute gap tolerance as the pressure-change
+    /// epochs, so the screen agrees with what the science uses.
+    func refreshStillness() {
+        guard CMMotionActivityManager.isActivityAvailable() else { return }
+        let now = Date()
+        activityManager.queryActivityStarting(from: now.addingTimeInterval(-24 * 3600),
+                                              to: now, to: .main) { [weak self] acts, _ in
+            let segs = (acts ?? []).map { (start: $0.startDate, stationary: $0.stationary) }
+            let since = Self.stillStart(segs, now: Date())
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                // History can lag a few seconds behind the live update; if it
+                // is empty, fall back to the live state.
+                if segs.isEmpty {
+                    if self.isStationary { if self.stillSince == nil { self.stillSince = Date() } }
+                    else { self.stillSince = nil }
+                } else if self.stillSince != since {
+                    self.stillSince = since
                 }
             }
         }
+    }
+
+    /// Start of the current still period from consecutive activity segments
+    /// (each lasts until the next one starts; the last lasts until `now`).
+    /// Non-stationary stretches of up to `maxGapMinutes` are tolerated.
+    /// Returns nil when the phone is moving now.
+    nonisolated static func stillStart(_ segs: [(start: Date, stationary: Bool)],
+                                       now: Date,
+                                       maxGapMinutes: Double = PressureTendency.maxGapMinutes) -> Date? {
+        let s = segs.sorted { $0.start < $1.start }
+        guard !s.isEmpty else { return nil }
+        let maxGap = maxGapMinutes * 60
+        var candidate: Date?
+        var movingRun: TimeInterval = 0
+        for i in stride(from: s.count - 1, through: 0, by: -1) {
+            let end = i + 1 < s.count ? s[i + 1].start : now
+            let dur = max(0, end.timeIntervalSince(s[i].start))
+            if s[i].stationary {
+                candidate = s[i].start
+                movingRun = 0
+            } else {
+                movingRun += dur
+                if movingRun > maxGap { break }
+            }
+        }
+        return candidate
     }
 
     nonisolated private static func describe(_ a: CMMotionActivity) -> String {

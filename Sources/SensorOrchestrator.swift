@@ -621,6 +621,7 @@ self.rec(SensorReading(
             startMotion(hz: hz)
         }
         EnvironmentalMonitor.shared.resumeAudio()
+        EnvironmentalMonitor.shared.refreshStillness()
     }
 
     // MARK: - Recording
