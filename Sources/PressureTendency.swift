@@ -206,10 +206,13 @@ final class PressureTendencyEngine: ObservableObject {
     /// readings already saved on disk, so the next hourly evaluation sees the
     /// full 3 h window instead of only post-launch samples. (No backfill of
     /// evaluations missed while the app wasn't running.)
-    private func restoreIfNeeded() {
+    /// Also restores the latest saved 1 h / 3 h observations (last 24 h) so the
+    /// Pressure tab shows them after a relaunch instead of "no trend yet".
+    func restoreIfNeeded() {
         guard !restoreStarted else { return }
         restoreStarted = true
-        let since = Date().addingTimeInterval(-3.25 * 3600)
+        let now = Date()
+        let since = now.addingTimeInterval(-3.25 * 3600)
         Task { [weak self] in
             let saved = await ReadingStore.shared.readings(sensorType: "barometric", since: since)
             let samples = saved
@@ -217,7 +220,22 @@ final class PressureTendencyEngine: ObservableObject {
                 .map { PressureSample(time: $0.timestamp, pressureHPa: $0.stationPressureHPa,
                                       motion: $0.motionState) }
             self?.merge(samples)
+
+            let obs = await ReadingStore.shared
+                .readings(sensorType: "pressure_tendency", since: now.addingTimeInterval(-24 * 3600))
+                .map { TendencyObservation(windowHours: $0.tendencyWindowHours, end: $0.timestamp,
+                                           deltaHPa: $0.value, uncertaintyHPa: $0.tendencyUncertaintyHPa,
+                                           sampleCount: $0.tendencySampleCount, stepCount: $0.tendencyStepCount) }
+            self?.restoreLatest(obs)
         }
+    }
+
+    private func restoreLatest(_ obs: [TendencyObservation]) {
+        let sorted = obs.sorted { $0.end < $1.end }
+        if let o = sorted.last(where: { $0.windowHours == 1 }), latest1h.map({ $0.end < o.end }) ?? true { latest1h = o }
+        if let o = sorted.last(where: { $0.windowHours == 3 }), latest3h.map({ $0.end < o.end }) ?? true { latest3h = o }
+        let today = sorted.filter { calendar.isDate($0.end, inSameDayAs: Date()) }.count
+        if today > todayCount { todayCount = today; countDay = Date() }
     }
 
     private func merge(_ saved: [PressureSample]) {

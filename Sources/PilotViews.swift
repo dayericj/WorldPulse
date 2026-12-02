@@ -140,14 +140,15 @@ struct NowView: View {
                         .font(.subheadline)
                         .foregroundColor(.white.opacity(0.7))
                 } else {
-                    if let o = tendency.latest1h { changeRow("Last hour", o) }
-                    if let o = tendency.latest3h { changeRow("Last 3 hours", o) }
+                    if let o = tendency.latest1h { changeRow("1-hour change", o) }
+                    if let o = tendency.latest3h { changeRow("3-hour change", o) }
                 }
                 Text("\(tendency.todayCount) pressure-change observations today")
                     .font(.caption)
                     .foregroundColor(.white.opacity(0.5))
             }
         }
+        .task { tendency.restoreIfNeeded() }
     }
 
     private func changeRow(_ label: String, _ o: TendencyObservation) -> some View {
@@ -232,18 +233,45 @@ struct PressureView: View {
                 Label("Trend", systemImage: "arrow.up.and.down")
                     .font(.headline)
                     .foregroundColor(.white)
-                if let o = tendency.latest3h ?? tendency.latest1h {
-                    Text(describePressureTrend(deltaHPa: o.deltaHPa, hours: o.windowHours))
-                        .font(.title3)
-                        .foregroundColor(.cyan)
-                    Text("Measured while your phone was still, as of \(o.end.formatted(date: .omitted, time: .shortened)).")
+                if let o = latestTrend {
+                    let ageH = Date().timeIntervalSince(o.end) / 3600
+                    if ageH <= 3 {
+                        Text(describePressureTrend(deltaHPa: o.deltaHPa, hours: o.windowHours))
+                            .font(.title3)
+                            .foregroundColor(.cyan)
+                        Text("Measured while your phone was still, as of \(o.end.formatted(date: .omitted, time: .shortened)).")
+                            .font(.caption)
+                            .foregroundColor(.white.opacity(0.5))
+                    } else {
+                        Text("Last measured \(o.end.formatted(date: .omitted, time: .shortened)) (\(Int(ageH)) h ago)")
+                            .font(.subheadline.bold())
+                            .foregroundColor(.white.opacity(0.7))
+                        Text(describePressureTrend(deltaHPa: o.deltaHPa, hours: o.windowHours))
+                            .font(.subheadline)
+                            .foregroundColor(.white.opacity(0.6))
+                        Text("Trends are measured only after about an hour with the phone still, such as on a desk or overnight, so walking and driving don't distort them.")
+                            .font(.caption)
+                            .foregroundColor(.white.opacity(0.5))
+                    }
+                } else {
+                    Text("No still hour in the last 24 hours.")
+                        .foregroundColor(.white.opacity(0.7))
+                    Text("Leave the phone still for about an hour, such as on a desk or nightstand, to measure a trend. Pressure readings continue either way.")
                         .font(.caption)
                         .foregroundColor(.white.opacity(0.5))
-                } else {
-                    Text("Not enough still time yet to measure a trend.")
-                        .foregroundColor(.white.opacity(0.7))
                 }
             }
+        }
+        .task { tendency.restoreIfNeeded() }
+    }
+
+    /// Newest of the 1 h / 3 h observations, preferring 3 h when both end at the same hour.
+    private var latestTrend: TendencyObservation? {
+        switch (tendency.latest1h, tendency.latest3h) {
+        case let (a?, b?): return a.end > b.end ? a : b
+        case let (a?, nil): return a
+        case let (nil, b?): return b
+        default: return nil
         }
     }
 
