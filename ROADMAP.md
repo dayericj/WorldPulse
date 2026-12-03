@@ -28,6 +28,12 @@ Check items off as they're done, with the build number or branch.
   - Phone-to-phone: 1 h changes agree to 0.008 hPa RMS, 3 h to 0.024; fixed offset 0.08 hPa, steady all night (sd 0.014)
   - vs KSQL: 1 h change RMSE 0.16–0.17 hPa, 3 h 0.13–0.14, bias ≈ 0 (KSQL rounding floor ≈ 0.14)
   - Battery: whole phone ~0.8–0.9%/h (95% → 80%); WorldPulse = 7% of battery use, 8.5 h background since midnight
+- [x] Third result (build 10, 2026-12-02/03): 3 phones. A: iPhone 12 Pro Max still all day + night. B: iPhone 15 Pro Max (iPhone16,2) with cellular, carried. C: iPhone 12 Pro Max without service, carried. All three on one desk 9:22 PM–6:30 AM, unplugged
+  - Overnight, all 3 phones (two models): 1 h changes agree to 0.005 hPa RMS (max 0.010); 3 h 0.007–0.025 RMS; offsets steady (sd 0.008–0.016 hPa; A–C offset −0.10 hPa ≈ height/sensor)
+  - vs KSQL overnight: 1 h RMSE 0.16, 3 h 0.13 for every phone, bias ≈ 0 (at the KSQL rounding floor)
+  - Daytime, carried phone vs still phone: gated 1 h observations 0.006 hPa RMS (4 of 10 hours available); ungated 1 h 0.12–0.14 RMS, max 0.35 (a ~3 m height change 12:15–1:45 shows on both carried phones). Gating works; the cost is availability
+  - Daily phone: 0 gated daytime observations (still 48% of minutes, never an unbroken hour); 109-min gap 5:37–7:25 PM as battery fell to 10% (low-battery policy + Low Power Mode), then charged
+  - Battery (5% steps): still A 0.9%/h day, 0.6%/h night; carried C 2.3%/h day, 1.7%/h night; daily phone 9%/h whole-phone with normal use (not attributable without Settings → Battery share)
 
 ## A. Before submitting (app and data)
 
@@ -36,6 +42,8 @@ Check items off as they're done, with the build number or branch.
 - [ ] ★ Audit old pilot CSVs for invented sample rows (grid cell 829,-2709); redo the r = 0.97 claim on clean data as error in hPa
 - [ ] Privacy epsilon: apply noise at aggregation, or remove the field and the claim
 - [ ] Clean up: unused `noise()` functions, debug `print` statements, visible DEMO labels on all demo content
+- [ ] ★ Stop recording legacy `barometric_spike` rows (fired every ~10 s on the carried daily phone, values 0.3–0.5 hPa = height changes, not weather)
+- [ ] ★ 3 h observation with partial coverage: slope × 3 h over a 2.4 h epoch missed by 0.12 hPa (phone C, 5 PM, accelerating rise). Require the epoch to start within ~15 min of the window start, or report the change over the covered span
 
 ## B. Battery
 
