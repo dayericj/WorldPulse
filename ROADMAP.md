@@ -37,6 +37,7 @@ Check items off as they're done, with the build number or branch.
 
 ## A. Before submitting (app and data)
 
+- [ ] ★ App Attest (moved up from D): proof each reading comes from a genuine iPhone running WorldPulse, not a script. Needed before any data is sold; anonymous, works with the daily-rotating device ID
 - [ ] ★ Permanently move HealthKit, wellness, seismic, Cities, Global Events, Dashboard and compute code out of the main build (now only hidden/disabled; keep on a branch); remove HealthKit entitlement and usage strings
 - [ ] Wire SimulatedDataBanner/DemoBadge into any screen that shows demo content (demo builds only)
 - [ ] ★ Audit old pilot CSVs for invented sample rows (grid cell 829,-2709); redo the r = 0.97 claim on clean data as error in hPa
@@ -54,9 +55,11 @@ Check items off as they're done, with the build number or branch.
 
 - [ ] ★ Finer reference: ASOS 1-minute data and/or a calibrated desk barometer next to 1–2 phones
 - [ ] ★ Write the "pressure jump" event definition before collecting data (rise ≥ X hPa within Y min at the reference)
-- [ ] ★ Carry one phone normally for a day while a second stays still: first real gated vs. ungated test
+- [x] Carry one phone normally for a day while a second stays still: first real gated vs. ungated test (build 10, see Done)
+- [ ] ★ NEXT: 24 h charging test. Phone A plugged in for 24 h next to an unplugged phone on the same desk; compare offset drift, 1 h changes and thermal state. Decides whether a phone left on a charger is a valid station
+- [ ] ★ Spare-phone stations (idea from Acurast's old-phones-as-nodes and DreamLab's overnight-on-charger): old iPhones left plugged in on a shelf = still all day, known height, an observation every hour. Add a small fixed set alongside carried phones to the Phase I plan; fixes the daytime gap (daily phone gave 0 daytime observations). Depends on the charging test
 - [ ] ★ Recruit 2–3 more phones carried normally for several days (TestFlight external beta)
-- [ ] Phones of different models (so far only iPhone13,4 and one iPhone16,2 night)
+- [ ] Phones of different models (so far iPhone13,4 and iPhone16,2; overnight 1 h agreement 0.005 hPa across both)
 - [ ] 15-minute window, after the build 7 parity check passes and the finer reference is in place
 - [ ] Report coverage by phone model and valid-observation rate per phone-hour
 - [ ] Replace "1 hPa per 8 m" with the standard (hypsometric) reduction; recalibrate altitude when the phone moves (absolute pressure only)
@@ -64,7 +67,6 @@ Check items off as they're done, with the build number or branch.
 ## D. Backend and data delivery
 
 - [ ] Backend: upload endpoint + storage; then set `UploadService.backendEnabled = true`
-- [ ] Anonymous device authentication (e.g. App Attest), since the device ID rotates daily
 - [ ] Server-side deletion design compatible with daily IDs
 - [ ] Aggregate by 5 km cell, with cross-checks between phones in the same cell
 - [ ] Output format for buyers: GeoJSON and/or OGC SensorThings, with uncertainty and quality flags per observation
@@ -84,6 +86,8 @@ Check items off as they're done, with the build number or branch.
 
 ## G. Proposal and business
 
+- [ ] Contributor framing: "contributes while you sleep" (honest: overnight is when the data is best). Give contributors something back (Home A "last night" card). DreamLab closed when volunteers' sense of need faded: retention needs a visible return
+- [ ] Not adopting: compute jobs on users' phones (App Store 2.4.2, battery, heat skews pressure), token/crypto rewards, two-sided marketplace
 - [ ] ★ Phase I project narrative around the narrowed research question, with the overnight result as preliminary data
 - [ ] ★ Letter of support from UW (Mass or McNicholas)
 - [ ] ★ 2–3 conversations with potential data buyers (National Mesonet Program contact, a private weather company): format, update frequency, value
