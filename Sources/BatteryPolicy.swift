@@ -19,53 +19,6 @@ class BatteryPolicy: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
 
     // Sampling rates returned to sensors based on current policy
-    var accelerometerHz: Double {
-        switch currentLevel {
-        case .critical:    return 0      // off entirely
-        case .low:         return 2      // 2Hz — enough to catch major events
-        case .normal:      return 5      // 5Hz — sufficient for detection, better battery
-        case .charging:    return 25     // 25Hz — high quality when plugged in
-        }
-    }
-
-    var audioSampleDuration: TimeInterval {
-        switch currentLevel {
-        case .critical: return 0        // off entirely
-        case .low:      return 1        // 1 second sample
-        case .normal:   return 2        // 2 second sample
-        case .charging: return 3        // 3 second sample
-        }
-    }
-
-    var audioSampleInterval: TimeInterval {
-        switch currentLevel {
-        case .critical: return 0        // off entirely
-        case .low:      return 120      // every 2 minutes
-        case .normal:   return 60       // every 60 seconds
-        case .charging: return 30       // every 30 seconds
-        }
-    }
-
-    var alertPollingInterval: TimeInterval {
-        switch currentLevel {
-        case .critical: return 600      // every 10 minutes
-        case .low:      return 300      // every 5 minutes
-        case .normal:   return 60       // every 60 seconds
-        case .charging: return 30       // every 30 seconds
-        }
-    }
-
-    var shouldRunCompute: Bool {
-        // On real device: only donate compute when charging
-        // On simulator: always allow (batteryState returns .unknown)
-        let state = UIDevice.current.batteryState
-        if state == .unknown {
-            // Simulator or battery monitoring unavailable — allow compute
-            return true
-        }
-        return isCharging
-    }
-
     var locationMode: LocationMode {
         switch currentLevel {
         // .continuous = coarse (1 km, Wi-Fi/cell) updates that keep the app

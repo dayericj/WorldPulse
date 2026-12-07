@@ -499,12 +499,3 @@ extension UploadService {
         }
     }
 }
-
-// MARK: — Local reading count for DashboardView
-extension UploadService {
-    /// Number of readings stored on this device (archive), for display.
-    @MainActor
-    func localReadingCount() -> Int {
-        SensorOrchestrator.shared.storedReadingCount
-    }
-}

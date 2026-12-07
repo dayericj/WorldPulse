@@ -106,24 +106,6 @@ extension SensorReading {
 }
 
 
-struct WPAlert: Identifiable, Codable {
-    let id: UUID
-    let timestamp: Date
-    let title: String
-    let detail: String
-    let type: String
-    let severity: String
-    let regions: [String]
-    let deviceCount: Int
-    let confidence: Double
-    var timeAgo: String {
-        let s = Date().timeIntervalSince(timestamp)
-        if s < 60 { return "Just now" }
-        if s < 3600 { return "\(Int(s/60))m ago" }
-        return "\(Int(s/3600))h ago"
-    }
-}
-
 enum ConsentCategory: String, CaseIterable, Codable {
     case locationAggregated = "location"
     case environmentalSensors = "environment"
@@ -149,7 +131,7 @@ enum ConsentCategory: String, CaseIterable, Codable {
         case .locationAggregated:
             return "Places readings in a 5 km grid cell. Coarse location keeps the app running in the background so it can keep measuring. Your exact position is not saved with readings."
         case .environmentalSensors:
-            return "Barometric pressure (the main weather measurement) and phone motion level."
+            return "Barometric pressure (the main weather measurement) and whether your phone is still or moving."
         case .audioAnomaly:
             return "Loudness from short microphone samples while the app is open. No audio is recorded or saved."
         case .healthSignals:
@@ -166,9 +148,9 @@ enum ConsentCategory: String, CaseIterable, Codable {
         self == .locationAggregated || self == .environmentalSensors
     }
 
-    /// Categories offered in the pressure pilot. Others (sound, health,
-    /// device availability) are switched off and hidden, even if a user
-    /// consented in an earlier build. Code stays until moved to a branch.
+    /// Categories offered in the pressure pilot. The others (sound, health,
+    /// device availability) no longer exist in the app; their cases stay
+    /// only so consents saved by earlier builds still decode.
     var isOfferedInPilot: Bool {
         switch self {
         case .locationAggregated, .environmentalSensors, .networkMesh: return true
@@ -177,48 +159,4 @@ enum ConsentCategory: String, CaseIterable, Codable {
     }
 
     static var pilotCases: [ConsentCategory] { allCases.filter(\.isOfferedInPilot) }
-}
-
-enum EnvEventType: String, Codable {
-    case barometricDrop = "barometric_drop"
-    case barometricSpike = "barometric_spike"
-    case seismicTremor = "seismic_tremor"
-    case acousticImpact = "acoustic_impact"
-    case weatherFront = "weather_front"
-    var icon: String {
-        switch self {
-        case .barometricDrop: return "arrow.down.circle"
-        case .barometricSpike: return "arrow.up.circle"
-        case .seismicTremor: return "waveform.path"
-        case .acousticImpact: return "waveform"
-        case .weatherFront: return "cloud.bolt.rain"
-        }
-    }
-    var label: String {
-        switch self {
-        case .barometricDrop: return "Pressure Drop — Storm Incoming"
-        case .barometricSpike: return "Pressure Rise — Clearing"
-        case .seismicTremor: return "Ground Motion Detected"
-        case .acousticImpact: return "High-Energy Acoustic Event"
-        case .weatherFront: return "Weather Front Passage"
-        }
-    }
-}
-
-struct EnvReading: Identifiable, Codable {
-    let id: UUID
-    let timestamp: Date
-    let eventType: EnvEventType
-    let magnitude: Double
-    let rawValue: Double
-    let unit: String
-    let gridCell: GridCell
-    let confidence: Double
-    var formatted: String {
-        switch eventType {
-        case .seismicTremor: return String(format: "%.4f g", rawValue)
-        case .acousticImpact: return String(format: "%.1f dB", rawValue)
-        default: return String(format: "%.1f hPa", rawValue)
-        }
-    }
 }

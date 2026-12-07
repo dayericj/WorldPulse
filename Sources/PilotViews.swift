@@ -315,3 +315,11 @@ struct PressureView: View {
         points = pts
     }
 }
+
+/// The pilot's region label (shown in the app and onboarding).
+/// No device count: only phones running the current build count, and that
+/// number changes — keep it out of the UI.
+enum PilotConfig {
+    static let regionLabel = "Palo Alto, CA"
+    static let statusLine = "Research pilot · \(regionLabel)"
+}

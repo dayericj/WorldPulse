@@ -28,6 +28,7 @@ from datetime import timedelta
 
 MAX_GAP_MIN = 3.0
 MIN_COVERAGE = 0.8
+MAX_START_LAG_MIN = 15.0   # epoch must start within 15 min of the window start (binds for 3 h)
 STEP_FLAG_HPA = 0.25
 WINDOWS_H = (1, 3)
 
@@ -89,7 +90,7 @@ def evaluate(samples, at):
             start = at - timedelta(hours=w)
             win = [s for s in ep if s[0] >= start]
             if len(win) >= 3 and len(win) >= MIN_COVERAGE * w * 60 * 0.95 \
-                    and (win[0][0] - start).total_seconds() / 60 <= w * 60 * (1 - MIN_COVERAGE):
+                    and (win[0][0] - start).total_seconds() / 60 <= min(w * 60 * (1 - MIN_COVERAGE), MAX_START_LAG_MIN):
                 r = tendency(win, w)
                 r.update(window_h=w, end=at)
                 out.append(r)

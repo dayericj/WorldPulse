@@ -1,6 +1,5 @@
 import SwiftUI
 import BackgroundTasks
-import UserNotifications
 import Combine
 
 @main
@@ -8,7 +7,6 @@ struct WorldPulseApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     @StateObject private var cm = ConsentManager()
     @StateObject private var so = SensorOrchestrator.shared
-    @StateObject private var ae = AlertEngine.shared
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
@@ -18,20 +16,16 @@ struct WorldPulseApp: App {
                     MainTabView()
                         .environmentObject(cm)
                         .environmentObject(so)
-                        .environmentObject(ae)
                         .environmentObject(EnvironmentalMonitor.shared)
                         .preferredColorScheme(.dark)
                         .onAppear {
                             so.startAll(consents: cm.consents)
-                            #if targetEnvironment(simulator)
-                            SimulatorSensorFeed.shared.start(orchestrator: so)
-                            #endif
                         }
                         .onChange(of: cm.consents) { _ in
                             so.startAll(consents: cm.consents)
                         }
                         .onReceive(
-                            // Presence/network/compute heartbeat. Was every 30 s
+                            // Presence/network heartbeat. Was every 30 s
                             // (360 filler readings/hour); 5 min is plenty.
                             Timer.publish(every:300, on:.main, in:.common)
                                 .autoconnect()
@@ -68,9 +62,6 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         _ application: UIApplication,
         didFinishLaunchingWithOptions l: [UIApplication.LaunchOptionsKey:Any]? = nil
     ) -> Bool {
-
-        UNUserNotificationCenter.current()
-            .requestAuthorization(options:[.alert,.sound,.badge]) { _,_ in }
 
         // Register background processing task — runs when charging + idle
         BGTaskScheduler.shared.register(

@@ -1,7 +1,7 @@
 import SwiftUI
 
-// Pilot app: three tabs. The previous tabs (Planet, My Data, Global Events,
-// Cities) are no longer shown; their code is kept until it moves to a branch.
+// Pilot app: three tabs. The old tabs (Planet, My Data, Global Events, Cities)
+// were removed in build 12; they live in git history before branch `cleanup`.
 struct MainTabView: View {
     @EnvironmentObject var cm: ConsentManager
     @EnvironmentObject var so: SensorOrchestrator

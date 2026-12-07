@@ -34,6 +34,12 @@ struct TendencyObservation: Sendable, Equatable {
 enum PressureTendency {
     static let maxGapMinutes = 3.0
     static let minCoverage = 0.8
+    /// The stationary period must start within this many minutes of the
+    /// window start. Without it a 3 h observation could come from a ~2.4 h
+    /// epoch stretched to 3 h, which missed by 0.12 hPa during an
+    /// accelerating rise (build 10 test). Only binds for 3 h: 80% coverage
+    /// already limits the 1 h lag to 12 min.
+    static let maxStartLagMinutes = 15.0
     static let stepFlagHPa = 0.25
     static let windowsHours = [1, 3]
 
@@ -105,7 +111,8 @@ enum PressureTendency {
                 let win = ep.filter { $0.time >= start }
                 guard win.count >= 3,
                       Double(win.count) >= minCoverage * Double(w) * 60 * 0.95,
-                      win[0].time.timeIntervalSince(start) / 60 <= Double(w) * 60 * (1 - minCoverage)
+                      win[0].time.timeIntervalSince(start) / 60
+                          <= min(Double(w) * 60 * (1 - minCoverage), maxStartLagMinutes)
                 else { continue }
                 out.append(tendency(win, windowHours: w, end: at))
             }

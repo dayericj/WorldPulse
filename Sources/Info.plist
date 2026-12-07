@@ -41,14 +41,8 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
-	<key>NSHealthShareUsageDescription</key>
-	<string>WorldPulse reads anonymized health patterns to detect population-level anomalies weeks before official systems. Your individual health values are never transmitted — only a deviation score.</string>
-	<key>NSHealthUpdateUsageDescription</key>
-	<string>WorldPulse does not write any health data to Apple Health.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>WorldPulse uses your location to place pressure readings in a 5 km grid cell and to keep measuring in the background. Your exact position is not saved with readings.</string>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>WorldPulse detects sound level anomalies only. No audio is ever recorded or stored.</string>
 	<key>NSMotionUsageDescription</key>
 	<string>WorldPulse uses motion activity to tell when your phone is sitting still, so pressure changes are only measured then.</string>
 	<key>UIApplicationSceneManifest</key>
